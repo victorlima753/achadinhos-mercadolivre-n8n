@@ -1,0 +1,1307 @@
+{
+  "name": "1 Coletar link",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -160,
+        -128
+      ],
+      "id": "7ef0d116-5dac-4eba-b257-fc96fbfd58a7",
+      "name": "Manual - Workflow Completo ML",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "email-cred",
+              "name": "email",
+              "value": "victorlimasantos.victor@gmail.com",
+              "type": "string"
+            },
+            {
+              "id": "password-cred",
+              "name": "password",
+              "value": "120646989",
+              "type": "string"
+            },
+            {
+              "id": "98c96656-059f-4501-9630-9f662d79f075",
+              "name": "cookies",
+              "value": "={{ $json[\"cookie-mercadolivre\"] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        512,
+        240
+      ],
+      "id": "184f95dd-cbdb-4fff-b8c4-7ee719967141",
+      "name": "Set Credenciais"
+    },
+    {
+      "parameters": {
+        "operation": "runCustomScript",
+        "scriptCode": "async function sleep(ms) {\n  return new Promise(resolve => setTimeout(resolve, ms));\n}\n\nfunction getCredentialFromNode(fieldName) {\n  try {\n    return $('Set Credenciais').item.json[fieldName] || '';\n  } catch (error) {\n    return '';\n  }\n}\n\nfunction parseCookies(cookieString) {\n  return String(cookieString || '')\n    .split(';')\n    .map(cookie => cookie.trim())\n    .filter(Boolean)\n    .map(cookie => {\n      const index = cookie.indexOf('=');\n\n      const name = index >= 0\n        ? cookie.slice(0, index).trim()\n        : cookie.trim();\n\n      const value = index >= 0\n        ? cookie.slice(index + 1).trim()\n        : '';\n\n      return {\n        name,\n        value,\n        domain: '.mercadolivre.com.br',\n        path: '/'\n      };\n    })\n    .filter(cookie => cookie.name && cookie.value);\n}\n\nfunction cookiesToString(cookies) {\n  return cookies\n    .map(cookie => `${cookie.name}=${cookie.value}`)\n    .join('; ');\n}\n\nfunction isBlockedPage(url, html) {\n  const currentUrl = String(url || '');\n  const pageHtml = String(html || '');\n\n  return (\n    currentUrl.includes('/gz/account-verification') ||\n    currentUrl.includes('account-verification') ||\n    pageHtml.includes('suspicious-traffic-frontend') ||\n    pageHtml.includes('/gz/account-verification') ||\n    pageHtml.includes('negative_traffic') ||\n    pageHtml.includes('Olá! Para continuar') ||\n    pageHtml.includes('Para continuar') ||\n    pageHtml.includes('Sou novo') ||\n    pageHtml.includes('\"status\":429') ||\n    pageHtml.includes('status\":429') ||\n    pageHtml.includes('local_rate_limited') ||\n    pageHtml.includes('Too Many Requests')\n  );\n}\n\nasync function configurePage() {\n  await $page.setViewport({\n    width: 1366,\n    height: 768\n  });\n\n  await $page.setUserAgent(\n    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'\n  );\n\n  await $page.setExtraHTTPHeaders({\n    'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',\n    'DNT': '1',\n    'Upgrade-Insecure-Requests': '1'\n  });\n}\n\nasync function testExistingCookies(cookieString) {\n  const parsedCookies = parseCookies(cookieString);\n\n  if (!cookieString || cookieString.trim().length < 50 || parsedCookies.length === 0) {\n    return {\n      valid: false,\n      reason: 'Cookie manual ausente ou muito curto.'\n    };\n  }\n\n  await $page.setCookie(...parsedCookies);\n\n  await $page.goto('https://www.mercadolivre.com.br', {\n    waitUntil: 'networkidle2',\n    timeout: 60000\n  });\n\n  await sleep(2500);\n\n  const currentUrl = $page.url();\n  const title = await $page.title().catch(() => '');\n  const html = await $page.content().catch(() => '');\n  const pageCookies = await $page.cookies();\n\n  const blocked = isBlockedPage(currentUrl, html);\n\n  if (blocked) {\n    return {\n      valid: false,\n      reason: 'Cookie manual levou para página de verificação/bloqueio.',\n      url: currentUrl,\n      title,\n      cookie_count: pageCookies.length,\n      html_sample: html.slice(0, 1200)\n    };\n  }\n\n  if (pageCookies.length < 5) {\n    return {\n      valid: false,\n      reason: 'Cookie manual não gerou sessão suficiente.',\n      url: currentUrl,\n      title,\n      cookie_count: pageCookies.length,\n      html_sample: html.slice(0, 1200)\n    };\n  }\n\n  return {\n    valid: true,\n    url: currentUrl,\n    title,\n    cookies: cookiesToString(pageCookies),\n    cookie_count: pageCookies.length\n  };\n}\n\nasync function loginWithCredentials(email, password) {\n  await $page.goto('https://www.mercadolivre.com.br/jms/mlb/lgz/login?platform_id=ml', {\n    waitUntil: 'networkidle2',\n    timeout: 60000\n  });\n\n  await sleep(2500);\n\n  let currentUrl = $page.url();\n  let html = await $page.content().catch(() => '');\n\n  if (isBlockedPage(currentUrl, html)) {\n    return {\n      success: false,\n      error: 'Página de verificação/bloqueio exibida antes do campo de e-mail.',\n      url: currentUrl,\n      title: await $page.title().catch(() => ''),\n      html_sample: html.slice(0, 1500)\n    };\n  }\n\n  const emailSelector = 'input[type=\"email\"], input[name=\"user_id\"], input[name=\"email\"], input[id*=\"user\"]';\n\n  try {\n    await $page.waitForSelector(emailSelector, {\n      timeout: 30000\n    });\n  } catch (error) {\n    currentUrl = $page.url();\n    html = await $page.content().catch(() => '');\n\n    return {\n      success: false,\n      error: 'Campo de e-mail não encontrado: ' + error.message,\n      url: currentUrl,\n      title: await $page.title().catch(() => ''),\n      html_sample: html.slice(0, 1500)\n    };\n  }\n\n  await $page.focus(emailSelector);\n  await sleep(500);\n\n  for (const char of email) {\n    await $page.keyboard.type(char, {\n      delay: 80 + Math.floor(Math.random() * 60)\n    });\n  }\n\n  await sleep(800);\n  await $page.keyboard.press('Enter');\n  await sleep(3500);\n\n  currentUrl = $page.url();\n  html = await $page.content().catch(() => '');\n\n  if (isBlockedPage(currentUrl, html)) {\n    return {\n      success: false,\n      error: 'Página de verificação/bloqueio exibida após enviar e-mail.',\n      url: currentUrl,\n      title: await $page.title().catch(() => ''),\n      html_sample: html.slice(0, 1500)\n    };\n  }\n\n  const passwordSelector = 'input[type=\"password\"], input[name=\"password\"]';\n\n  try {\n    await $page.waitForSelector(passwordSelector, {\n      timeout: 30000\n    });\n  } catch (error) {\n    currentUrl = $page.url();\n    html = await $page.content().catch(() => '');\n\n    return {\n      success: false,\n      error: 'Campo de senha não encontrado: ' + error.message,\n      url: currentUrl,\n      title: await $page.title().catch(() => ''),\n      html_sample: html.slice(0, 1500)\n    };\n  }\n\n  await $page.focus(passwordSelector);\n  await sleep(500);\n\n  for (const char of password) {\n    await $page.keyboard.type(char, {\n      delay: 80 + Math.floor(Math.random() * 60)\n    });\n  }\n\n  await sleep(800);\n  await $page.keyboard.press('Enter');\n\n  try {\n    await $page.waitForNavigation({\n      waitUntil: 'networkidle2',\n      timeout: 30000\n    });\n  } catch (error) {\n    // Timeout após login pode acontecer mesmo com login processando.\n  }\n\n  await sleep(3000);\n\n  currentUrl = $page.url();\n  html = await $page.content().catch(() => '');\n\n  const blocked = isBlockedPage(currentUrl, html);\n  const pageCookies = await $page.cookies();\n  const cookieString = cookiesToString(pageCookies);\n\n  const isLoggedIn =\n    !blocked &&\n    !currentUrl.includes('/lgz/login') &&\n    pageCookies.length >= 5 &&\n    cookieString.length > 50;\n\n  if (!isLoggedIn) {\n    return {\n      success: false,\n      error: 'Login não confirmado ou sessão inválida.',\n      url: currentUrl,\n      title: await $page.title().catch(() => ''),\n      cookie_count: pageCookies.length,\n      html_sample: html.slice(0, 1500)\n    };\n  }\n\n  return {\n    success: true,\n    url: currentUrl,\n    title: await $page.title().catch(() => ''),\n    cookies: cookieString,\n    cookie_count: pageCookies.length\n  };\n}\n\ntry {\n  await configurePage();\n\n  const email =\n    $json.email ||\n    getCredentialFromNode('email');\n\n  const password =\n    $json.password ||\n    getCredentialFromNode('password');\n\n  const manualCookie =\n    $json.cookies ||\n    $json['cookie-mercadolivre'] ||\n    $json.cookie_mercadolivre ||\n    '';\n\n  const manualCookieResult = await testExistingCookies(manualCookie);\n\n  if (manualCookieResult.valid) {\n    return [\n      {\n        json: {\n          success: true,\n          used_manual_cookie: true,\n          login_attempted: false,\n          cookies: manualCookieResult.cookies,\n          'cookie-mercadolivre': manualCookieResult.cookies,\n          cookie_count: manualCookieResult.cookie_count,\n          url: manualCookieResult.url,\n          title: manualCookieResult.title,\n          timestamp: new Date().toISOString()\n        }\n      }\n    ];\n  }\n\n  if (!email || !password) {\n    return [\n      {\n        json: {\n          success: false,\n          used_manual_cookie: false,\n          login_attempted: false,\n          error: 'Cookie manual inválido e credenciais ausentes.',\n          manual_cookie_reason: manualCookieResult.reason,\n          manual_cookie_debug: manualCookieResult,\n          cookies: '',\n          'cookie-mercadolivre': '',\n          timestamp: new Date().toISOString()\n        }\n      }\n    ];\n  }\n\n  const loginResult = await loginWithCredentials(email, password);\n\n  if (!loginResult.success) {\n    return [\n      {\n        json: {\n          success: false,\n          used_manual_cookie: false,\n          login_attempted: true,\n          error: loginResult.error,\n          url: loginResult.url || '',\n          title: loginResult.title || '',\n          cookie_count: loginResult.cookie_count || 0,\n          manual_cookie_reason: manualCookieResult.reason,\n          html_sample: loginResult.html_sample || '',\n          cookies: '',\n          'cookie-mercadolivre': '',\n          timestamp: new Date().toISOString()\n        }\n      }\n    ];\n  }\n\n  return [\n    {\n      json: {\n        success: true,\n        used_manual_cookie: false,\n        login_attempted: true,\n        cookies: loginResult.cookies,\n        'cookie-mercadolivre': loginResult.cookies,\n        cookie_count: loginResult.cookie_count,\n        url: loginResult.url,\n        title: loginResult.title,\n        timestamp: new Date().toISOString()\n      }\n    }\n  ];\n\n} catch (error) {\n  let debugUrl = '';\n  let debugTitle = '';\n  let debugHtml = '';\n\n  try {\n    debugUrl = $page.url();\n    debugTitle = await $page.title();\n    debugHtml = await $page.content();\n  } catch (debugError) {}\n\n  return [\n    {\n      json: {\n        success: false,\n        error: error.message,\n        url: debugUrl,\n        title: debugTitle,\n        html_sample: debugHtml.slice(0, 1500),\n        cookies: '',\n        'cookie-mercadolivre': '',\n        timestamp: new Date().toISOString()\n      }\n    }\n  ];\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-puppeteer.puppeteer",
+      "typeVersion": 1,
+      "position": [
+        736,
+        240
+      ],
+      "id": "4f950313-ada8-45c9-9959-ea7dce4915ab",
+      "name": "Puppeteer"
+    },
+    {
+      "parameters": {
+        "operation": "set",
+        "key": "cookie-mercadolivre",
+        "value": "={{ $json.cookies }}"
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        1184,
+        240
+      ],
+      "id": "8139b9fd-457a-4271-b5ba-e8f753a090d9",
+      "name": "💾 Salvar Cookies no Redis",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://www.mercadolivre.com.br/ofertas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+            },
+            {
+              "name": "Accept",
+              "value": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "pt-BR,pt;q=0.9"
+            },
+            {
+              "name": "DNT",
+              "value": "1"
+            },
+            {
+              "name": "Connection",
+              "value": "keep-alive"
+            },
+            {
+              "name": "Referer",
+              "value": "https://www.mercadolivre.com.br/"
+            },
+            {
+              "name": "Cookie",
+              "value": "={{ $json.cookies }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1408,
+        240
+      ],
+      "id": "26eab743-8830-4fe2-8489-572000fe2857",
+      "name": "🧪 Testar Cookies (GET /ofertas)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = $json.body || $json.data || '';\nconst isVerificationPage = html.includes('account-verification') ||\n                           html.includes('suspicious') ||\n                           html.includes('Sou novo') ||\n                           html.includes('Para continuar');\nconst isOfferPage = html.includes('ofertas') || html.includes('price');\nreturn [{\n  json: {\n    cookies_valid: !isVerificationPage,\n    is_verification_page: isVerificationPage,\n    is_offer_page: isOfferPage,\n    html_length: html.length,\n    validation_status: isVerificationPage\n      ? '❌ Cookies inválidos'\n      : (isOfferPage ? '✅ Cookies válidos' : '⚠️ Indefinido'),\n    timestamp: new Date().toISOString()\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        240
+      ],
+      "id": "7afa1172-e5ac-4dce-b2a2-f632dc0c7ab5",
+      "name": "✅ Validar Cookies"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cookie-valid-condition",
+              "leftValue": "={{ $json.cookies_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1856,
+        240
+      ],
+      "id": "bb62e0f5-fd91-4ad3-b411-7ccea5a4ed68",
+      "name": "IF - Cookies válidos?"
+    },
+    {
+      "parameters": {
+        "jsCode": "const headers = [\"idItem\",\"product_name\",\"categoryName\",\"price\",\"price_original\",\"Porcentagem_Desconto\",\"Cupom\",\"Fretegratis\",\"Avaliação\",\"imageLink\",\"canonicalProductLink\",\"Link_Afiliado\",\"Ja Foi Enviado\",\"Data Envio\",\"lastSeenAt\"];\nconst row = {};\nfor (const h of headers) { row[h] = ''; }\nreturn [{ json: row }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        -128
+      ],
+      "id": "7731ac6d-b5f5-48c1-ba62-e79ce34946ad",
+      "name": "Preparar headers Página",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "idItem",
+              "displayName": "idItem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "categoryName",
+              "displayName": "categoryName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "price_original",
+              "displayName": "price_original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Porcentagem_Desconto",
+              "displayName": "Porcentagem_Desconto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cupom",
+              "displayName": "Cupom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Fretegratis",
+              "displayName": "Fretegratis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Avaliação",
+              "displayName": "Avaliação",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "imageLink",
+              "displayName": "imageLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "canonicalProductLink",
+              "displayName": "canonicalProductLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link_Afiliado",
+              "displayName": "Link_Afiliado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Ja Foi Enviado",
+              "displayName": "Ja Foi Enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data Envio",
+              "displayName": "Data Envio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "lastSeenAt",
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        288,
+        -128
+      ],
+      "id": "80bd718d-a886-46d8-9eed-59a81445f29b",
+      "name": "Setup headers Página",
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleApi credential"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const totalPages = 2;\nconst sources = [\n  { name: 'Celulares',            type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB1712' },\n  { name: 'Notebooks',            type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB14370' },\n  { name: 'Fones',                type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB454379' },\n  { name: 'TV',                   type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB430687' },\n  { name: 'Smartwatches',         type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB1657' },\n  { name: 'Informatica',          type: 'category', baseUrl: 'https://www.mercadolivre.com.br/ofertas?category=MLB91757' },\n  { name: 'Celulares - Dominio',  type: 'domain',   baseUrl: 'https://www.mercadolivre.com.br/ofertas?container_id=MLB779535-1&domain_id=MLB-CELLPHONES' },\n  { name: 'Notebooks - Dominio',  type: 'domain',   baseUrl: 'https://www.mercadolivre.com.br/ofertas?container_id=MLB779536-1&domain_id=MLB-NOTEBOOKS' },\n  { name: 'Fones - Dominio',      type: 'domain',   baseUrl: 'https://www.mercadolivre.com.br/ofertas?container_id=MLB779538-1&domain_id=MLB-HEADPHONES' },\n  { name: 'TV - Dominio',         type: 'domain',   baseUrl: 'https://www.mercadolivre.com.br/ofertas?container_id=MLB779539-1&domain_id=MLB-TELEVISIONS' },\n  { name: 'Smartwatches - Dominio', type: 'domain', baseUrl: 'https://www.mercadolivre.com.br/ofertas?container_id=MLB779541-1&domain_id=MLB-SMARTWATCHES' },\n];\nfunction addPageParam(url, page) { const sep = url.includes('?') ? '&' : '?'; return `${url}${sep}page=${page}`; }\nfunction shuffle(arr) { return arr.map(v => ({v, s: Math.random()})).sort((a,b) => a.s-b.s).map(({v}) => v); }\nconst output = [];\nfor (const src of sources)\n  for (let p = 1; p <= totalPages; p++) {\n    const mercadoLivreUrl = addPageParam(src.baseUrl, p);\n    output.push({ json: { categoryName: src.name, sourceType: src.type, page: p, mercadoLivreUrl, url: `https://r.jina.ai/${mercadoLivreUrl}` } });\n  }\nreturn shuffle(output);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        224
+      ],
+      "id": "0931330c-d801-4b33-be9a-b82b3cbcd544",
+      "name": "Gerar paginas e categorias ML"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2288,
+        192
+      ],
+      "id": "1066b083-e4a6-4cd6-9e18-a32465da40f4",
+      "name": "Loop Over Items1"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2528,
+        96
+      ],
+      "id": "ada1216c-8683-4989-8ecf-073d83284ebf",
+      "name": "Ler fonte via Jina",
+      "retryOnFail": true,
+      "maxTries": 2,
+      "continueOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const sourceItems = $('Gerar paginas e categorias ML').all();\n\nconst currentIndex = typeof $itemIndex !== 'undefined' ? $itemIndex : 0;\n\nconst pageContext =\n  sourceItems[currentIndex]?.json ||\n  sourceItems[0]?.json ||\n  {};\n\nconst inputJson =\n  $input.first()?.json ||\n  $json ||\n  {};\n\nconst markdown = String(\n  inputJson.data ||\n  inputJson.body ||\n  inputJson.text ||\n  inputJson.markdown ||\n  ''\n);\n\nfunction cleanText(value) {\n  return String(value || '')\n    .replace(/\\[[^\\]]*\\]\\([^\\)]*\\)/g, ' ')\n    .replace(/[*_#>|]/g, ' ')\n    .replace(/\\n/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction normalizeText(value) {\n  return String(value || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .toLowerCase()\n    .replace(/[^a-z0-9\\s]/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction toNumber(value, fallback = null) {\n  if (value === null || value === undefined || value === '') return fallback;\n\n  if (typeof value === 'number') {\n    return Number.isFinite(value) ? Math.round(value * 100) / 100 : fallback;\n  }\n\n  let text = String(value)\n    .replace(/\\s/g, '')\n    .replace(/R\\$/gi, '')\n    .replace(/[^\\d,.-]/g, '');\n\n  if (!text) return fallback;\n\n  if (text.includes(',') && text.includes('.')) {\n    text = text\n      .replace(/\\.(?=\\d{3}(?:\\D|$))/g, '')\n      .replace(',', '.');\n  } else if (text.includes(',')) {\n    text = text.replace(',', '.');\n  } else if (/^\\d{1,3}(\\.\\d{3})+$/.test(text)) {\n    text = text.replace(/\\./g, '');\n  }\n\n  const number = Number(text);\n\n  return Number.isFinite(number)\n    ? Math.round(number * 100) / 100\n    : fallback;\n}\n\nfunction unwrapClickUrl(url) {\n  try {\n    const parsed = new URL(url);\n    const target = parsed.searchParams.get('url');\n\n    if (target) {\n      return decodeURIComponent(target);\n    }\n  } catch (error) {}\n\n  return url;\n}\n\nfunction normalizeRawLink(url) {\n  let link = unwrapClickUrl(String(url || '').trim())\n    .replace(/&amp;/g, '&')\n    .replace(/\\)$/g, '')\n    .trim();\n\n  if (link.startsWith('/')) {\n    link = 'https://www.mercadolivre.com.br' + link;\n  }\n\n  return link;\n}\n\nfunction normalizeLink(url) {\n  const link = normalizeRawLink(url);\n\n  try {\n    const parsed = new URL(link);\n    parsed.hash = '';\n    return parsed.toString();\n  } catch (error) {\n    return link;\n  }\n}\n\nfunction getProductIdFromProductUrl(url) {\n  const value = String(url || '');\n\n  const wid = value.match(/[?&#]wid=(MLB\\d+)/i);\n  if (wid) return wid[1];\n\n  const item = value.match(/[?&#]item_id=(MLB\\d+)/i);\n  if (item) return item[1];\n\n  if (!/\\/(?:p|up)\\//i.test(value)) {\n    const direct = value.match(/\\/MLB-?(\\d+)/i);\n    if (direct) return 'MLB' + direct[1];\n  }\n\n  return '';\n}\n\nfunction getCatalogId(url) {\n  const value = String(url || '');\n\n  const catalog =\n    value.match(/\\/p\\/(MLB\\d+)/i) ||\n    value.match(/\\/up\\/(MLBU\\d+)/i);\n\n  return catalog ? catalog[1] : '';\n}\n\nfunction buildDirectItemLink(itemId) {\n  const match = String(itemId || '').match(/^MLB(\\d+)$/i);\n\n  return match\n    ? 'https://produto.mercadolivre.com.br/MLB-' + match[1] + '-_JM'\n    : '';\n}\n\nfunction isValidProductLink(url) {\n  const value = String(url || '').toLowerCase();\n\n  if (!/^https?:\\/\\/([^/]+\\.)?mercadolivre\\.com\\.br\\//i.test(String(url || ''))) {\n    return false;\n  }\n\n  if (\n    value.includes('/ajuda') ||\n    value.includes('/help') ||\n    value.includes('/login') ||\n    value.includes('/navigation') ||\n    value.includes('/cart') ||\n    value.includes('/ofertas') ||\n    value.includes('/loja/') ||\n    value.includes('/perfil/') ||\n    value.includes('/publicidade') ||\n    value.includes('/ads/')\n  ) {\n    return false;\n  }\n\n  return (\n    /\\/MLB-?\\d+/i.test(url) ||\n    /[?&#]wid=MLB\\d+/i.test(url) ||\n    /[?&#]item_id=MLB\\d+/i.test(url) ||\n    /\\/p\\/MLB\\d+/i.test(url) ||\n    /\\/up\\/MLBU\\d+/i.test(url)\n  );\n}\n\nfunction auxiliaryPriceContext(context) {\n  return /cashback|meli|assinando|assinar|cupom|frete|entrega|garantia|seguro|devolucao|melhor preco/.test(\n    normalizeText(context)\n  );\n}\n\nfunction installmentContext(line, before) {\n  const text = normalizeText(\n    String(before || '').slice(-90) + ' ' + String(line || '')\n  );\n\n  return /(\\d+\\s*x\\s*r?$|parcel|installment|sem juros|com juros|juros)/.test(text);\n}\n\nfunction normalizeImage(url) {\n  if (!url) return '';\n\n  let value = String(url)\n    .replace(/\\\\u002F/g, '/')\n    .replace(/\\\\\\//g, '/')\n    .replace(/&amp;/g, '&')\n    .replace(/[)\"'\\]]+$/g, '')\n    .trim();\n\n  if (value.startsWith('//')) value = 'https:' + value;\n  if (value.startsWith('http://')) value = value.replace(/^http:/i, 'https:');\n\n  return value;\n}\n\nfunction validProductImage(url) {\n  const value = normalizeImage(url);\n  const lower = value.toLowerCase();\n\n  return (\n    /^https?:\\/\\/[^/\\s]*mlstatic\\.com\\//i.test(value) &&\n    /(\\/D_[A-Z0-9_]+|NQ_NP|[-_]MLB\\d+)/i.test(value) &&\n    !/(sprite|transparent|grey-pixel|gateway|banner|hero|logo|events|deals|coupon|promo|billboard|creative|nav-|navbar|header|footer|category|merch|mshop|icon|loading|frontend-assets|avatar|profile)/i.test(lower)\n  );\n}\n\nfunction extractListingImage(block) {\n  const candidates = [];\n  const text = String(block || '');\n\n  const regexes = [\n    /!\\[[^\\]]*\\]\\((https?:\\/\\/[^)\\s]*mlstatic\\.com[^)\\s]+)\\)/gi,\n    /(https?:\\/\\/[^\"'()\\s]*mlstatic\\.com[^\"'()\\s]+)/gi,\n  ];\n\n  for (const regex of regexes) {\n    for (const match of text.matchAll(regex)) {\n      candidates.push(match[1]);\n    }\n  }\n\n  return normalizeImage(candidates.find(validProductImage) || '');\n}\n\nfunction getPriceCandidates(block) {\n  const candidates = [];\n  const text = String(block || '');\n\n  const regex = /R\\$\\s*([\\d.]+(?:,\\d{2})?)/gi;\n  let match;\n\n  while ((match = regex.exec(text)) !== null) {\n    const lineStart = text.lastIndexOf('\\n', match.index) + 1;\n    const nextBreak = text.indexOf('\\n', match.index);\n    const lineEnd = nextBreak === -1 ? text.length : nextBreak;\n\n    const line = text.slice(lineStart, lineEnd);\n    const before = text.slice(Math.max(0, match.index - 120), match.index);\n\n    const value = toNumber(match[1], null);\n\n    if (!value || value <= 0 || value > 200000) continue;\n\n    candidates.push({\n      value,\n      index: match.index,\n      line,\n      isPrevious: /(?:^|\\b)(de|antes|preco anterior|preco original|valor anterior)(?:\\b|:)/i.test(\n        normalizeText(line + ' ' + before)\n      ),\n      isAuxiliary: auxiliaryPriceContext(line),\n      isInstallment: installmentContext(line, before),\n    });\n  }\n\n  return candidates;\n}\n\nfunction extractPrice(block) {\n  const candidates = getPriceCandidates(block).filter(candidate => {\n    return !candidate.isPrevious &&\n      !candidate.isAuxiliary &&\n      !candidate.isInstallment;\n  });\n\n  if (!candidates.length) return null;\n\n  return candidates\n    .slice()\n    .sort((a, b) => a.value - b.value || a.index - b.index)[0]\n    .value;\n}\n\nfunction extractOriginalPrice(block, currentPrice) {\n  const candidates = getPriceCandidates(block);\n\n  const previous = candidates\n    .filter(candidate => candidate.isPrevious && (!currentPrice || candidate.value > currentPrice))\n    .sort((a, b) => b.value - a.value)[0];\n\n  if (previous) return previous.value;\n\n  const maxPrice = candidates\n    .filter(candidate => !candidate.isAuxiliary && !candidate.isInstallment)\n    .map(candidate => candidate.value)\n    .filter(value => !currentPrice || value > currentPrice)\n    .sort((a, b) => b - a)[0];\n\n  return maxPrice || null;\n}\n\nfunction extractProducts(md) {\n  const products = [];\n\n  const productRegex =\n    /#{1,6}\\s+\\[([^\\]]{3,300})\\]\\((https?:\\/\\/[^\\)]+|\\/[^\\)]+)\\)/g;\n\n  const matches = [...md.matchAll(productRegex)];\n\n  for (let i = 0; i < matches.length; i++) {\n    const title = cleanText(matches[i][1]);\n    const rawLink = normalizeRawLink(matches[i][2]);\n    const link = normalizeLink(matches[i][2]);\n\n    const start = matches[i].index;\n    const end = matches[i + 1]?.index ?? md.length;\n    const block = md.slice(start, end);\n\n    if (!title || !link) continue;\n    if (!isValidProductLink(link)) continue;\n    if (/\\[Patrocinado\\]|Patrocinado|Sponsored/i.test(block)) continue;\n\n    const vendedorMatch = block.match(/(?:^|\\n)Por\\s+([^\\n]+)/i);\n\n    const avaliacaoMatch = block.match(\n      /Avalia(?:\\u00e7|c)[a\\u00e3]o\\s+([\\d,.]+)\\s+de\\s+5\\.\\s+\\(([\\d.]+)\\s+avalia/i\n    );\n\n    const descontoMatch = block.match(/(\\d+)%\\s+OFF/i);\n    const cupomMatch = block.match(/Cupom\\s+([^\\n]+)/i);\n\n    const itemId = getProductIdFromProductUrl(rawLink || link);\n    const catalogProductId = getCatalogId(rawLink || link);\n    const directItemLink = buildDirectItemLink(itemId);\n    const detailProductLink = directItemLink || link;\n\n    const price = extractPrice(block);\n    const priceOriginal = extractOriginalPrice(block, price);\n    const imageLink = extractListingImage(block);\n\n    const uniqueKey =\n      itemId ||\n      catalogProductId ||\n      link ||\n      title;\n\n    const avaliacao = avaliacaoMatch\n      ? avaliacaoMatch[1].replace(',', '.') + ' (' + avaliacaoMatch[2].replace(/\\./g, '') + ')'\n      : '';\n\n    products.push({\n      idItem: itemId,\n      itemId,\n\n      product_name: title,\n      categoryName: pageContext.categoryName || '',\n\n      Vendedor: vendedorMatch ? cleanText(vendedorMatch[1]) : '',\n\n      Avaliacao: avaliacao,\n      'Avaliação': avaliacao,\n\n      Preco: price,\n      price,\n      price_original: priceOriginal,\n\n      Porcentagem_Desconto: descontoMatch\n        ? toNumber(descontoMatch[1], 0)\n        : 0,\n\n      Cupom: cupomMatch ? cleanText(cupomMatch[1]) : '',\n\n      Fretegratis: /Frete gr[a\\u00e1]tis|Chegar[a\\u00e1] gr[a\\u00e1]tis/i.test(block),\n\n      imageLink,\n\n      productLink: link,\n      canonicalProductLink: detailProductLink,\n      detailProductLink,\n      rawProductLink: rawLink,\n      detailUrl: 'https://r.jina.ai/' + detailProductLink,\n\n      catalogProductId,\n      uniqueKey,\n\n      sourceType: pageContext.sourceType || '',\n      page: pageContext.page || '',\n      mercadoLivreUrl: pageContext.mercadoLivreUrl || '',\n\n      Link_Afiliado: '',\n      'Ja Foi Enviado': '',\n      'Data Envio': '',\n\n      extraction_status: price\n        ? 'product_found'\n        : 'price_not_found_from_listing',\n\n      continueLoop: false,\n      lastSeenAt: new Date().toISOString(),\n      createdAt: new Date().toISOString()\n    });\n  }\n\n  return products;\n}\n\nconst seen = new Set();\n\nconst products = extractProducts(markdown)\n  .filter(product => {\n    if (!product.productLink || typeof product.productLink !== 'string') return false;\n    if (!product.product_name || product.product_name.length < 8) return false;\n    if (seen.has(product.uniqueKey)) return false;\n\n    seen.add(product.uniqueKey);\n    return true;\n  })\n  .map(product => ({\n    json: product\n  }));\n\nif (!products.length) {\n  return [\n    {\n      json: {\n        no_products_found: true,\n        continueLoop: true,\n        categoryName: pageContext.categoryName || '',\n        sourceType: pageContext.sourceType || '',\n        page: pageContext.page || '',\n        mercadoLivreUrl: pageContext.mercadoLivreUrl || '',\n        markdownLength: markdown.length,\n        markdownSample: markdown.slice(0, 1000),\n        extraction_status: 'no_products_found'\n      }\n    }\n  ];\n}\n\nreturn products;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2752,
+        96
+      ],
+      "id": "9bf4564c-ccea-4f3c-be14-edfdae12d7bd",
+      "name": "Extrair produtos do Markdown",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "dac8de91",
+              "leftValue": "={{ $json.productLink }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2976,
+        96
+      ],
+      "id": "54079ba1-3b74-40f8-a3a2-205248c9478b",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "batchSize": 10,
+        "options": {
+          "reset": "={{ $json._resetProductLoop === true || $json._resetProductLoop === 'true' }}"
+        }
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3424,
+        176
+      ],
+      "id": "368cee12-d656-4e0f-8038-8c7e4ac586f9",
+      "name": "Loop Over Items"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "propertyName": "cookie-mercadolivre",
+        "key": "cookie-mercadolivre",
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        3648,
+        96
+      ],
+      "id": "3881039f-c6b2-40bd-bd4a-d6592d9e19d8",
+      "name": "get-cookie3",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1",
+              "name": "productUrl",
+              "value": "={{ $('Loop Over Items').item.json.canonicalProductLink || $('Loop Over Items').item.json.productLink || $('Loop Over Items').item.json.url }}",
+              "type": "string"
+            },
+            {
+              "id": "f2",
+              "name": "cookies",
+              "value": "={{ $json['cookie-mercadolivre'] }}",
+              "type": "string"
+            },
+            {
+              "id": "f3",
+              "name": "product_name",
+              "value": "={{ $('Loop Over Items').item.json.product_name }}",
+              "type": "string"
+            },
+            {
+              "id": "f4",
+              "name": "itemId",
+              "value": "={{ $('Loop Over Items').item.json.itemId }}",
+              "type": "string"
+            },
+            {
+              "id": "f5",
+              "name": "price",
+              "value": "={{ $('Loop Over Items').item.json.price }}",
+              "type": "string"
+            },
+            {
+              "id": "f6",
+              "name": "price_original",
+              "value": "={{ $('Loop Over Items').item.json.price_original }}",
+              "type": "string"
+            },
+            {
+              "id": "f7",
+              "name": "Porcentagem_Desconto",
+              "value": "={{ $('Loop Over Items').item.json.Porcentagem_Desconto }}",
+              "type": "string"
+            },
+            {
+              "id": "f8",
+              "name": "imageLink",
+              "value": "={{ $('Loop Over Items').item.json.imageLink }}",
+              "type": "string"
+            },
+            {
+              "id": "f9",
+              "name": "categoryName",
+              "value": "={{ $('Loop Over Items').item.json.categoryName }}",
+              "type": "string"
+            },
+            {
+              "id": "f10",
+              "name": "canonicalProductLink",
+              "value": "={{ $('Loop Over Items').item.json.canonicalProductLink || $('Loop Over Items').item.json.productLink }}",
+              "type": "string"
+            },
+            {
+              "id": "f11",
+              "name": "Cupom",
+              "value": "={{ $('Loop Over Items').item.json.Cupom }}",
+              "type": "string"
+            },
+            {
+              "id": "f12",
+              "name": "Fretegratis",
+              "value": "={{ $('Loop Over Items').item.json.Fretegratis }}",
+              "type": "string"
+            },
+            {
+              "id": "f13",
+              "name": "uniqueKey",
+              "value": "={{ $('Loop Over Items').item.json.uniqueKey }}",
+              "type": "string"
+            },
+            {
+              "id": "90c35666-13da-4f1b-b187-90e5deefec39",
+              "name": "Avaliacao",
+              "value": "={{ $('Extrair produtos do Markdown').item.json.Avaliacao }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3872,
+        96
+      ],
+      "id": "05c9591d-922a-425a-b60a-9e05dc99f4a9",
+      "name": "Edit Fields"
+    },
+    {
+      "parameters": {
+        "operation": "runCustomScript",
+        "scriptCode": "async function sleep(ms) {\n  return new Promise(resolve => setTimeout(resolve, ms));\n}\n\nfunction parseCookies(cookieString) {\n  return String(cookieString || '')\n    .split(';')\n    .map(cookie => cookie.trim())\n    .filter(Boolean)\n    .map(cookie => {\n      const index = cookie.indexOf('=');\n\n      const name = index >= 0\n        ? cookie.slice(0, index).trim()\n        : cookie.trim();\n\n      const value = index >= 0\n        ? cookie.slice(index + 1).trim()\n        : '';\n\n      return {\n        name,\n        value,\n        domain: '.mercadolivre.com.br',\n        path: '/'\n      };\n    })\n    .filter(cookie => cookie.name && cookie.value);\n}\n\nfunction cookiesToString(cookies) {\n  return cookies\n    .map(cookie => `${cookie.name}=${cookie.value}`)\n    .join('; ');\n}\n\nfunction normalizeUrl(url) {\n  const value = String(url || '').trim();\n\n  if (!value) return '';\n\n  if (value.startsWith('http://')) {\n    return value.replace(/^http:/i, 'https:');\n  }\n\n  return value;\n}\n\nfunction isBlockedOrRateLimited(url, html) {\n  const currentUrl = String(url || '');\n  const pageHtml = String(html || '');\n\n  return (\n    currentUrl.includes('/gz/account-verification') ||\n    currentUrl.includes('account-verification') ||\n    pageHtml.includes('suspicious-traffic-frontend') ||\n    pageHtml.includes('/gz/account-verification') ||\n    pageHtml.includes('negative_traffic') ||\n    pageHtml.includes('Olá! Para continuar') ||\n    pageHtml.includes('Para continuar') ||\n    pageHtml.includes('Sou novo') ||\n    pageHtml.includes('\"status\":429') ||\n    pageHtml.includes('status\":429') ||\n    pageHtml.includes('local_rate_limited') ||\n    pageHtml.includes('Too Many Requests')\n  );\n}\n\nfunction detectHtmlType(url, html) {\n  const currentUrl = String(url || '');\n  const pageHtml = String(html || '');\n\n  if (pageHtml.includes('local_rate_limited') || pageHtml.includes('\"status\":429')) {\n    return 'rate_limited_429';\n  }\n\n  if (\n    currentUrl.includes('/gz/account-verification') ||\n    pageHtml.includes('suspicious-traffic-frontend') ||\n    pageHtml.includes('negative_traffic') ||\n    pageHtml.includes('Olá! Para continuar')\n  ) {\n    return 'account_verification';\n  }\n\n  if (\n    pageHtml.includes('frontend-assets/vpp-frontend') ||\n    pageHtml.includes('\"page_type\":\"PDP\"') ||\n    pageHtml.includes('\"pageType\":\"PDP\"') ||\n    pageHtml.includes('\"item_id\"') ||\n    pageHtml.includes('og:title') ||\n    pageHtml.includes('og:image')\n  ) {\n    return 'product_page';\n  }\n\n  return 'unknown';\n}\n\nfunction extractMetaContent(html, propertyName) {\n  const escaped = propertyName.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&');\n\n  const patterns = [\n    new RegExp(`<meta[^>]+property=[\"']${escaped}[\"'][^>]+content=[\"']([^\"']+)[\"']`, 'i'),\n    new RegExp(`<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']${escaped}[\"']`, 'i'),\n    new RegExp(`<meta[^>]+name=[\"']${escaped}[\"'][^>]+content=[\"']([^\"']+)[\"']`, 'i'),\n    new RegExp(`<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+name=[\"']${escaped}[\"']`, 'i')\n  ];\n\n  for (const pattern of patterns) {\n    const match = String(html || '').match(pattern);\n    if (match?.[1]) return match[1];\n  }\n\n  return '';\n}\n\nfunction extractItemIdFromUrl(url) {\n  const value = String(url || '');\n\n  const direct = value.match(/MLB-?(\\d+)/i);\n  if (direct) return 'MLB' + direct[1];\n\n  const itemId = value.match(/[?&#]item_id=(MLB\\d+)/i);\n  if (itemId) return itemId[1];\n\n  const wid = value.match(/[?&#]wid=(MLB\\d+)/i);\n  if (wid) return wid[1];\n\n  return '';\n}\n\nfunction extractItemIdFromHtml(html) {\n  const value = String(html || '');\n\n  const patterns = [\n    /\"item_id\"\\s*:\\s*\"?(MLB\\d+)\"?/i,\n    /\"itemId\"\\s*:\\s*\"?(MLB\\d+)\"?/i,\n    /meli:\\/\\/item\\?id=(MLB\\d+)/i,\n    /[?&#]item_id=(MLB\\d+)/i,\n    /[?&#]wid=(MLB\\d+)/i\n  ];\n\n  for (const pattern of patterns) {\n    const match = value.match(pattern);\n    if (match?.[1]) return match[1];\n  }\n\n  return '';\n}\n\nasync function configurePage() {\n  await $page.setViewport({\n    width: 1366,\n    height: 768\n  });\n\n  await $page.setUserAgent(\n    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36'\n  );\n\n  await $page.setExtraHTTPHeaders({\n    'Accept-Language': 'pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7',\n    'DNT': '1',\n    'Upgrade-Insecure-Requests': '1',\n    'Referer': 'https://www.mercadolivre.com.br/'\n  });\n}\n\nasync function injectCookies(cookieString) {\n  const parsedCookies = parseCookies(cookieString);\n\n  if (!parsedCookies.length) {\n    return {\n      injected: false,\n      count: 0\n    };\n  }\n\n  await $page.setCookie(...parsedCookies);\n\n  return {\n    injected: true,\n    count: parsedCookies.length\n  };\n}\n\ntry {\n  const productUrl = normalizeUrl(\n    $json.ProductUrl ||\n    $json.productUrl ||\n    $json.canonicalProductLink ||\n    $json.productLink ||\n    $json.detailProductLink ||\n    $json.url ||\n    ''\n  );\n\n  const cookiesString =\n    $json.cookies ||\n    $json['cookie-mercadolivre'] ||\n    $json.cookie_mercadolivre ||\n    '';\n\n  if (!productUrl) {\n    return [\n      {\n        json: {\n          ...$json,\n          success: false,\n          blocked_by_ml: false,\n          error: 'URL do produto não encontrada no item atual.',\n          html: '',\n          html_length: 0,\n          timestamp: new Date().toISOString()\n        }\n      }\n    ];\n  }\n\n  if (!cookiesString || String(cookiesString).trim().length < 50) {\n    return [\n      {\n        json: {\n          ...$json,\n          success: false,\n          blocked_by_ml: true,\n          blocked_reason: 'cookies_missing_or_invalid',\n          error: 'Cookies ausentes ou inválidos antes de acessar o produto.',\n          productUrl,\n          html: '',\n          html_length: 0,\n          timestamp: new Date().toISOString()\n        }\n      }\n    ];\n  }\n\n  await configurePage();\n\n  const cookieInjection = await injectCookies(cookiesString);\n\n  await sleep(2500 + Math.floor(Math.random() * 2500));\n\n  await $page.goto(productUrl, {\n    waitUntil: 'networkidle2',\n    timeout: 60000\n  });\n\n  await sleep(2500 + Math.floor(Math.random() * 2500));\n\n  await $page.evaluate(() => {\n    return new Promise(resolve => {\n      let total = 0;\n      const interval = setInterval(() => {\n        window.scrollBy(0, 120);\n        total += 120;\n\n        if (total >= 720) {\n          clearInterval(interval);\n          resolve();\n        }\n      }, 140);\n    });\n  }).catch(() => {});\n\n  await sleep(1500);\n\n  const finalUrl = $page.url();\n  const title = await $page.title().catch(() => '');\n  const html = await $page.content().catch(() => '');\n\n  const htmlType = detectHtmlType(finalUrl, html);\n  const blocked = isBlockedOrRateLimited(finalUrl, html);\n\n  const updatedCookies = await $page.cookies();\n  const updatedCookieString = cookiesToString(updatedCookies);\n\n  const ogTitle = extractMetaContent(html, 'og:title');\n  const ogImage = extractMetaContent(html, 'og:image');\n\n  const detectedItemId =\n    $json.itemId ||\n    $json.idItem ||\n    extractItemIdFromHtml(html) ||\n    extractItemIdFromUrl(finalUrl) ||\n    extractItemIdFromUrl(productUrl);\n\n  return [\n    {\n      json: {\n        ...$json,\n\n        success: !blocked && htmlType === 'product_page',\n        blocked_by_ml: blocked,\n        blocked_reason: blocked ? htmlType : '',\n\n        productUrl,\n        finalUrl,\n        title,\n        ogTitle,\n        ogImage,\n\n        itemId: detectedItemId,\n        idItem: detectedItemId,\n\n        html,\n        html_length: html.length,\n        html_type: htmlType,\n\n        cookies_injected: cookieInjection.injected,\n        cookies_injected_count: cookieInjection.count,\n        cookies_updated: updatedCookieString,\n        cookies_updated_count: updatedCookies.length,\n\n        timestamp: new Date().toISOString()\n      }\n    }\n  ];\n\n} catch (error) {\n  let debugUrl = '';\n  let debugTitle = '';\n  let debugHtml = '';\n\n  try {\n    debugUrl = $page.url();\n    debugTitle = await $page.title();\n    debugHtml = await $page.content();\n  } catch (debugError) {}\n\n  return [\n    {\n      json: {\n        ...$json,\n        success: false,\n        blocked_by_ml: true,\n        blocked_reason: 'puppeteer_error',\n        error: error.message,\n        finalUrl: debugUrl,\n        title: debugTitle,\n        html: debugHtml || '',\n        html_length: debugHtml.length || 0,\n        html_sample: String(debugHtml || '').slice(0, 1500),\n        timestamp: new Date().toISOString()\n      }\n    }\n  ];\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-puppeteer.puppeteer",
+      "typeVersion": 1,
+      "position": [
+        4096,
+        96
+      ],
+      "id": "1f209d0d-567d-4ad9-9163-2c678947e9b4",
+      "name": "Puppeteer1"
+    },
+    {
+      "parameters": {
+        "jsCode": "function getOriginal(index, currentItem) {\n  const current = currentItem?.json || {};\n\n  try {\n    const fromPuppeteer = $('Puppeteer1').all()[index]?.json || {};\n    return {\n      ...fromPuppeteer,\n      ...current,\n    };\n  } catch (error) {\n    return current;\n  }\n}\n\nfunction getHtml(item) {\n  const value =\n    item.json.html ??\n    item.json.body ??\n    item.json.data ??\n    item.json.text ??\n    '';\n\n  return typeof value === 'string' ? value : JSON.stringify(value);\n}\n\nfunction decodeHtml(value) {\n  return String(value || '')\n    .replace(/&quot;/g, '\"')\n    .replace(/&#34;/g, '\"')\n    .replace(/&#39;/g, \"'\")\n    .replace(/&amp;/g, '&')\n    .replace(/&lt;/g, '<')\n    .replace(/&gt;/g, '>')\n    .replace(/\\\\u002F/g, '/')\n    .replace(/\\\\\\//g, '/');\n}\n\nfunction stripTags(value) {\n  return String(value || '')\n    .replace(/<[^>]+>/g, ' ')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction normalizeText(value) {\n  return String(value || '')\n    .normalize('NFD')\n    .replace(/[\\u0300-\\u036f]/g, '')\n    .replace(/\\s+/g, ' ')\n    .trim();\n}\n\nfunction toNumber(value) {\n  if (value === null || value === undefined || value === '') return null;\n\n  if (typeof value === 'number') {\n    return Number.isFinite(value)\n      ? Math.round(value * 100) / 100\n      : null;\n  }\n\n  let text = String(value).trim();\n\n  if (!text) return null;\n\n  text = text\n    .replace(/\\s/g, '')\n    .replace(/R\\$/gi, '')\n    .replace(/[^\\d,.-]/g, '');\n\n  if (!text) return null;\n\n  if (text.includes(',') && text.includes('.')) {\n    text = text\n      .replace(/\\.(?=\\d{3}(?:\\D|$))/g, '')\n      .replace(',', '.');\n  } else if (text.includes(',')) {\n    text = text.replace(',', '.');\n  } else if (/^\\d{1,3}(\\.\\d{3})+$/.test(text)) {\n    text = text.replace(/\\./g, '');\n  }\n\n  const number = Number(text);\n\n  return Number.isFinite(number)\n    ? Math.round(number * 100) / 100\n    : null;\n}\n\nfunction attr(tag, name) {\n  const pattern = new RegExp(\n    name + '\\\\s*=\\\\s*[\"\\\\\\']([^\"\\\\\\']*)[\"\\\\\\']',\n    'i'\n  );\n\n  return String(tag || '').match(pattern)?.[1] || '';\n}\n\nfunction hasClass(tag, className) {\n  return (' ' + attr(tag, 'class') + ' ').includes(' ' + className + ' ');\n}\n\nfunction findElementEnd(html, startIndex, tagName) {\n  const regex = new RegExp('</?' + tagName + '\\\\b[^>]*>', 'gi');\n\n  regex.lastIndex = startIndex;\n\n  let depth = 0;\n  let match;\n\n  while ((match = regex.exec(html)) !== null) {\n    if (match[0].startsWith('</')) {\n      depth -= 1;\n\n      if (depth === 0) {\n        return regex.lastIndex;\n      }\n    } else {\n      depth += 1;\n    }\n  }\n\n  return -1;\n}\n\nfunction priceFromAriaLabel(text) {\n  const value = String(text || '').toLowerCase();\n\n  const match = value.match(\n    /(?:antes:\\s*)?(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s+reais(?:\\s+com\\s+(\\d{1,2})\\s+centavos?)?/i\n  );\n\n  if (!match) return null;\n\n  const reais = match[1].replace(/\\./g, '');\n  const cents = match[2] ? match[2].padStart(2, '0').slice(0, 2) : '00';\n\n  return toNumber(`${reais},${cents}`);\n}\n\nfunction priceFromMoneyHtml(elementHtml) {\n  const html = String(elementHtml || '');\n\n  const metaPrice =\n    html.match(/<meta\\b[^>]*itemprop\\s*=\\s*[\"']price[\"'][^>]*content\\s*=\\s*[\"']([^\"']+)[\"'][^>]*>/i) ||\n    html.match(/<meta\\b[^>]*content\\s*=\\s*[\"']([^\"']+)[\"'][^>]*itemprop\\s*=\\s*[\"']price[\"'][^>]*>/i);\n\n  const priceFromMeta = toNumber(metaPrice?.[1]);\n\n  if (priceFromMeta) return priceFromMeta;\n\n  const ariaLabel = attr(html, 'aria-label');\n  const priceFromAria = priceFromAriaLabel(ariaLabel);\n\n  if (priceFromAria) return priceFromAria;\n\n  const fraction =\n    html.match(/andes-money-amount__fraction[^>]*>\\s*([^<]+)\\s*</i)?.[1] ||\n    '';\n\n  const cents =\n    html.match(/andes-money-amount__cents[^>]*>\\s*([^<]+)\\s*</i)?.[1] ||\n    '';\n\n  if (!fraction) return null;\n\n  return toNumber(\n    String(fraction).replace(/\\D/g, '') +\n    (\n      cents\n        ? ',' + String(cents).replace(/\\D/g, '').padEnd(2, '0').slice(0, 2)\n        : ',00'\n    )\n  );\n}\n\nfunction extractPromotionalPriceFromHtml(html) {\n  const decoded = decodeHtml(html);\n  const candidates = [];\n\n  const regex = /<span\\b[^>]*andes-money-amount[^>]*>/gi;\n\n  let match;\n\n  while ((match = regex.exec(decoded)) !== null) {\n    const openTag = match[0];\n\n    const classValue = attr(openTag, 'class');\n    const size = attr(openTag, 'data-andes-money-amount-size');\n    const style = attr(openTag, 'style');\n\n    const isMoneyAmount = hasClass(openTag, 'andes-money-amount');\n    const isPdpPricePart = hasClass(openTag, 'ui-pdp-price__part');\n    const isOfferScope = /\\bitemprop\\s*=\\s*[\"']offers[\"']/i.test(openTag);\n    const isPrevious =\n      hasClass(openTag, 'andes-money-amount--previous') ||\n      hasClass(openTag, 'ui-pdp-price__original-value') ||\n      /previous|original-value/i.test(classValue);\n\n    const hasExpectedSize =\n      size === '28' ||\n      size === '36' ||\n      size === '32' ||\n      /font-size\\s*:\\s*(28|32|36)px/i.test(style);\n\n    if (!isMoneyAmount) continue;\n    if (!isPdpPricePart) continue;\n    if (!isOfferScope) continue;\n    if (isPrevious) continue;\n    if (!hasExpectedSize) continue;\n\n    const end = findElementEnd(decoded, match.index, 'span');\n\n    if (end < 0) continue;\n\n    const elementHtml = decoded.slice(match.index, end);\n    const price = priceFromMoneyHtml(elementHtml);\n\n    if (price && price > 0 && price < 200000) {\n      candidates.push({\n        price,\n        source: 'html_promotional_price_span_offer_size_' + (size || 'style'),\n        evidence: stripTags(elementHtml).slice(0, 260),\n        score: 100\n      });\n    }\n  }\n\n  if (!candidates.length) {\n    return {\n      price: null,\n      source: 'html_promotional_price_not_found',\n      evidence: ''\n    };\n  }\n\n  candidates.sort((a, b) => b.score - a.score || a.price - b.price);\n\n  return candidates[0];\n}\n\nfunction extractOldPriceFromHtml(html, currentPrice) {\n  const decoded = decodeHtml(html);\n  const candidates = [];\n\n  const regex = /<s\\b[^>]*andes-money-amount[^>]*>/gi;\n\n  let match;\n\n  while ((match = regex.exec(decoded)) !== null) {\n    const openTag = match[0];\n\n    const isMoneyAmount = hasClass(openTag, 'andes-money-amount');\n    const isPdpPricePart = hasClass(openTag, 'ui-pdp-price__part');\n    const isOriginalValue = hasClass(openTag, 'ui-pdp-price__original-value');\n    const isPrevious = hasClass(openTag, 'andes-money-amount--previous');\n\n    if (!isMoneyAmount) continue;\n    if (!isPdpPricePart) continue;\n    if (!isOriginalValue && !isPrevious) continue;\n\n    const end = findElementEnd(decoded, match.index, 's');\n\n    if (end < 0) continue;\n\n    const elementHtml = decoded.slice(match.index, end);\n    const price = priceFromMoneyHtml(elementHtml);\n\n    if (price && price > 0 && (!currentPrice || price > currentPrice)) {\n      candidates.push({\n        price,\n        source: 'html_old_price_s_original_previous',\n        evidence: stripTags(elementHtml).slice(0, 260)\n      });\n    }\n  }\n\n  if (!candidates.length) {\n    return {\n      price: null,\n      source: 'html_old_price_not_found',\n      evidence: ''\n    };\n  }\n\n  candidates.sort((a, b) => b.price - a.price);\n\n  return candidates[0];\n}\n\nfunction extractDiscountFromHtml(html) {\n  const decoded = decodeHtml(html);\n\n  const regexes = [\n    /<span\\b[^>]*data-andes-money-amount-discount\\s*=\\s*[\"']true[\"'][^>]*>([\\s\\S]*?)<\\/span>/gi,\n    /<span\\b[^>]*andes-money-amount__discount[^>]*>([\\s\\S]*?)<\\/span>/gi,\n    /<span\\b[^>]*ui-pdp-price__discount[^>]*>([\\s\\S]*?)<\\/span>/gi\n  ];\n\n  for (const regex of regexes) {\n    for (const match of decoded.matchAll(regex)) {\n      const text = stripTags(match[1]);\n      const discountMatch = text.match(/(\\d{1,2})\\s*%\\s*OFF/i);\n\n      if (discountMatch) {\n        const discount = toNumber(discountMatch[1]);\n\n        if (discount && discount > 0 && discount < 95) {\n          return {\n            discount,\n            source: 'html_discount_span',\n            evidence: text\n          };\n        }\n      }\n    }\n  }\n\n  const fallback = decoded.match(/(\\d{1,2})\\s*%\\s*OFF/i);\n\n  if (fallback) {\n    const discount = toNumber(fallback[1]);\n\n    if (discount && discount > 0 && discount < 95) {\n      return {\n        discount,\n        source: 'html_discount_text',\n        evidence: fallback[0]\n      };\n    }\n  }\n\n  return {\n    discount: 0,\n    source: 'discount_not_found',\n    evidence: ''\n  };\n}\n\nfunction parseRatingText(text, source) {\n  const cleanText = stripTags(text);\n  const normalized = normalizeText(cleanText).toLowerCase();\n\n  const ratingMatch = normalized.match(\n    /avaliacao\\s+([0-5](?:[,.]\\d+)?)\\s+de\\s+5/i\n  );\n\n  const opinionsMatch = normalized.match(\n    /(\\d{1,3}(?:\\.\\d{3})*|\\d+)\\s+opinioes/i\n  );\n\n  const rating = ratingMatch\n    ? toNumber(ratingMatch[1])\n    : null;\n\n  const opinions = opinionsMatch\n    ? Number(String(opinionsMatch[1]).replace(/\\./g, ''))\n    : null;\n\n  if (rating && rating > 0 && rating <= 5) {\n    return {\n      rating,\n      opinions: Number.isFinite(opinions) ? opinions : null,\n      source,\n      evidence: cleanText\n    };\n  }\n\n  return null;\n}\n\nfunction extractRatingFromHtml(html) {\n  const decoded = decodeHtml(html);\n\n  /*\n    Captura principal:\n    <p class=\"andes-visually-hidden\">\n      Avaliacao 4.9 de 5. 489 opinioes .\n    </p>\n  */\n  const hiddenRatingRegex =\n    /<(?:p|span)\\b[^>]*class\\s*=\\s*[\"'][^\"']*\\bandes-visually-hidden\\b[^\"']*[\"'][^>]*>([\\s\\S]*?)(?:<\\s*\\/\\s*(?:p|span)\\s*>|$)/gi;\n\n  for (const match of decoded.matchAll(hiddenRatingRegex)) {\n    const result = parseRatingText(\n      match[1],\n      'html_andes_visually_hidden_rating'\n    );\n\n    if (result) return result;\n  }\n\n  /*\n    Fallback 1:\n    Procura dentro do bloco de avaliação do Mercado Livre.\n  */\n  const reviewBlockRegex =\n    /<div\\b[^>]*class\\s*=\\s*[\"'][^\"']*ui-review-capability[^\"']*rating[^\"']*[\"'][^>]*>/gi;\n\n  for (const match of decoded.matchAll(reviewBlockRegex)) {\n    const block = decoded.slice(match.index, match.index + 3500);\n\n    const hiddenTextMatch =\n      block.match(/<(?:p|span)\\b[^>]*class\\s*=\\s*[\"'][^\"']*\\bandes-visually-hidden\\b[^\"']*[\"'][^>]*>([\\s\\S]*?)(?:<\\s*\\/\\s*(?:p|span)\\s*>|$)/i);\n\n    if (hiddenTextMatch) {\n      const result = parseRatingText(\n        hiddenTextMatch[1],\n        'html_review_capability_hidden_rating'\n      );\n\n      if (result) return result;\n    }\n\n    const averageMatch = block.match(\n      /<p\\b[^>]*class\\s*=\\s*[\"'][^\"']*ui-review-capability[^\"']*(?:average|desktop)[^\"']*[\"'][^>]*>\\s*([0-5](?:[,.]\\d+)?)/i\n    );\n\n    if (averageMatch) {\n      const rating = toNumber(averageMatch[1]);\n\n      if (rating && rating > 0 && rating <= 5) {\n        return {\n          rating,\n          opinions: null,\n          source: 'html_review_capability_average',\n          evidence: stripTags(averageMatch[0])\n        };\n      }\n    }\n  }\n\n  /*\n    Fallback 2:\n    Procura o texto de avaliação em qualquer ponto do HTML.\n    Aceita:\n    - Avaliacao 4.9 de 5. 489 opinioes\n    - Avaliação 4.9 de 5. 489 opiniões\n  */\n  const normalizedDecoded = normalizeText(decoded).toLowerCase();\n\n  const fallbackMatch = normalizedDecoded.match(\n    /avaliacao\\s+([0-5](?:[,.]\\d+)?)\\s+de\\s+5\\.?\\s*(\\d{1,3}(?:\\.\\d{3})*|\\d+)?\\s*opinioes?/i\n  );\n\n  if (fallbackMatch) {\n    const rating = toNumber(fallbackMatch[1]);\n    const opinions = fallbackMatch[2]\n      ? Number(String(fallbackMatch[2]).replace(/\\./g, ''))\n      : null;\n\n    if (rating && rating > 0 && rating <= 5) {\n      return {\n        rating,\n        opinions: Number.isFinite(opinions) ? opinions : null,\n        source: 'html_rating_text_fallback',\n        evidence: fallbackMatch[0]\n      };\n    }\n  }\n\n  return {\n    rating: null,\n    opinions: null,\n    source: 'html_rating_not_found',\n    evidence: ''\n  };\n}\n\nfunction extractPriceFromOgTitle(html) {\n  const decoded = decodeHtml(html);\n\n  const ogTitle =\n    decoded.match(/<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']/i)?.[1] ||\n    decoded.match(/<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:title[\"']/i)?.[1] ||\n    '';\n\n  if (!ogTitle) {\n    return {\n      price: null,\n      source: 'og_title_price_not_found',\n      evidence: ''\n    };\n  }\n\n  const match = ogTitle.match(/R\\$\\s*([\\d.]+(?:,\\d{2})?|\\d+(?:\\.\\d+)?)/i);\n  const price = toNumber(match?.[1]);\n\n  if (!price) {\n    return {\n      price: null,\n      source: 'og_title_price_not_found',\n      evidence: ogTitle\n    };\n  }\n\n  return {\n    price,\n    source: 'og_title_price',\n    evidence: ogTitle\n  };\n}\n\nfunction extractPriceFromEmbeddedJson(html) {\n  const decoded = decodeHtml(html);\n  const candidates = [];\n\n  const patterns = [\n    {\n      regex: /\"price\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_price',\n      score: 40\n    },\n    {\n      regex: /\"actual_price\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_actual_price',\n      score: 60\n    },\n    {\n      regex: /\"localItemPrice\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_local_item_price',\n      score: 50\n    },\n    {\n      regex: /\"value\"\\s*:\\s*(\\d+(?:\\.\\d+)?)[^{}]{0,120}\"discount_meli_amount\"/gi,\n      source: 'embedded_json_promotion_value',\n      score: 70\n    }\n  ];\n\n  for (const pattern of patterns) {\n    for (const match of decoded.matchAll(pattern.regex)) {\n      const price = toNumber(match[1]);\n\n      if (price && price > 0 && price < 200000) {\n        candidates.push({\n          price,\n          source: pattern.source,\n          evidence: match[0].slice(0, 240),\n          score: pattern.score\n        });\n      }\n    }\n  }\n\n  if (!candidates.length) {\n    return {\n      price: null,\n      source: 'embedded_json_price_not_found',\n      evidence: ''\n    };\n  }\n\n  candidates.sort((a, b) => b.score - a.score || a.price - b.price);\n\n  return candidates[0];\n}\n\nfunction extractOriginalPriceFromEmbeddedJson(html, currentPrice) {\n  const decoded = decodeHtml(html);\n  const candidates = [];\n\n  const patterns = [\n    {\n      regex: /\"original_price\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_original_price',\n      score: 80\n    },\n    {\n      regex: /\"original_value\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_original_value',\n      score: 70\n    },\n    {\n      regex: /\"originalValue\"\\s*:\\s*(\\d+(?:\\.\\d+)?)/gi,\n      source: 'embedded_json_original_value_camel',\n      score: 70\n    }\n  ];\n\n  for (const pattern of patterns) {\n    for (const match of decoded.matchAll(pattern.regex)) {\n      const price = toNumber(match[1]);\n\n      if (price && price > 0 && (!currentPrice || price > currentPrice)) {\n        candidates.push({\n          price,\n          source: pattern.source,\n          evidence: match[0].slice(0, 240),\n          score: pattern.score\n        });\n      }\n    }\n  }\n\n  if (!candidates.length) {\n    return {\n      price: null,\n      source: 'embedded_json_original_price_not_found',\n      evidence: ''\n    };\n  }\n\n  candidates.sort((a, b) => b.score - a.score || b.price - a.price);\n\n  return candidates[0];\n}\n\nfunction normalizeImage(url) {\n  let value = String(url || '')\n    .replace(/\\\\u002F/g, '/')\n    .replace(/\\\\\\//g, '/')\n    .replace(/&amp;/g, '&')\n    .replace(/[)\"'\\]]+$/g, '')\n    .trim();\n\n  if (value.startsWith('//')) value = 'https:' + value;\n  if (value.startsWith('http://')) value = value.replace(/^http:/i, 'https:');\n\n  return value;\n}\n\nfunction validProductImage(url) {\n  const value = normalizeImage(url);\n  const lower = value.toLowerCase();\n\n  return (\n    /^https?:\\/\\/[^/\\s]*mlstatic\\.com\\//i.test(value) &&\n    !/(sprite|transparent|grey-pixel|gateway|banner|hero|logo|events|deals|coupon|promo|billboard|creative|nav-|navbar|header|footer|category|merch|mshop|icon|loading|frontend-assets|avatar|profile)/i.test(lower)\n  );\n}\n\nfunction extractImage(html, original) {\n  const decoded = decodeHtml(html);\n  const candidates = [];\n\n  const regexes = [\n    /<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']/gi,\n    /<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:image[\"']/gi,\n    /\"secure_thumbnail\"\\s*:\\s*\"([^\"]+)\"/gi,\n    /\"thumbnail\"\\s*:\\s*\"([^\"]+)\"/gi,\n    /\"secure_url\"\\s*:\\s*\"([^\"]*mlstatic\\.com[^\"]+)\"/gi,\n    /\"url\"\\s*:\\s*\"([^\"]*mlstatic\\.com[^\"]+)\"/gi,\n    /<img[^>]+(?:data-src|src)=[\"'](https?:\\/\\/[^\"']*mlstatic\\.com[^\"']+)[\"']/gi\n  ];\n\n  for (const regex of regexes) {\n    for (const match of decoded.matchAll(regex)) {\n      candidates.push(match[1]);\n    }\n  }\n\n  if (original.ogImage) candidates.push(original.ogImage);\n  if (original.imageLink) candidates.push(original.imageLink);\n\n  for (const candidate of candidates) {\n    const image = normalizeImage(candidate);\n\n    if (validProductImage(image)) {\n      return image;\n    }\n  }\n\n  return '';\n}\n\nfunction normalizeOldPrice(price, oldPrice) {\n  if (!price || !oldPrice || oldPrice <= price) return null;\n  return oldPrice;\n}\n\nfunction formatNumberForSheet(value) {\n  const number = toNumber(value);\n\n  if (!number) return '';\n\n  return number.toLocaleString('pt-BR', {\n    minimumFractionDigits: Number.isInteger(number) ? 0 : 2,\n    maximumFractionDigits: 2\n  });\n}\n\nfunction discountFromPrices(price, oldPrice, explicitDiscount) {\n  if (price && oldPrice && oldPrice > price) {\n    return Math.round((1 - price / oldPrice) * 100);\n  }\n\n  const fallback = toNumber(explicitDiscount) || 0;\n\n  return fallback > 0 && fallback < 95 ? fallback : 0;\n}\n\nfunction firstValidPrice(...extractors) {\n  for (const extractor of extractors) {\n    if (extractor && extractor.price && extractor.price > 0) {\n      return extractor;\n    }\n  }\n\n  return {\n    price: null,\n    source: 'price_not_found',\n    evidence: ''\n  };\n}\n\nfunction firstValidOldPrice(currentPrice, ...extractors) {\n  for (const extractor of extractors) {\n    if (\n      extractor &&\n      extractor.price &&\n      extractor.price > 0 &&\n      (!currentPrice || extractor.price > currentPrice)\n    ) {\n      return extractor;\n    }\n  }\n\n  return {\n    price: null,\n    source: 'original_price_not_found',\n    evidence: ''\n  };\n}\n\nreturn items.map((currentItem, index) => {\n  const original = getOriginal(index, currentItem);\n  const html = getHtml(currentItem);\n\n  const htmlPromoPrice = extractPromotionalPriceFromHtml(html);\n  const ogTitlePrice = extractPriceFromOgTitle(html);\n  const embeddedPrice = extractPriceFromEmbeddedJson(html);\n\n  const primary = firstValidPrice(\n    htmlPromoPrice,\n    ogTitlePrice,\n    embeddedPrice\n  );\n\n  const price = primary.price;\n\n  const htmlOldPrice = extractOldPriceFromHtml(html, price);\n  const embeddedOldPrice = extractOriginalPriceFromEmbeddedJson(html, price);\n\n  const originalFromHtml = firstValidOldPrice(\n    price,\n    htmlOldPrice,\n    embeddedOldPrice\n  );\n\n  const oldPrice = normalizeOldPrice(\n    price,\n    originalFromHtml.price || toNumber(original.price_original || original.Desconto)\n  );\n\n  const discountFromHtml = extractDiscountFromHtml(html);\n\n  const discount = discountFromPrices(\n    price,\n    oldPrice,\n    discountFromHtml.discount || original.Porcentagem_Desconto\n  );\n\n  const imageLink = extractImage(html, original);\n\n  const ratingFromHtml = extractRatingFromHtml(html);\n\n  const rating = ratingFromHtml.rating || toNumber(\n    original['Avaliação'] ||\n    original.Avaliacao ||\n    original.rating\n  );\n\n  const reviewsCount =\n    ratingFromHtml.opinions ||\n    toNumber(\n      original.reviews_count ||\n      original.opinions_count ||\n      original['Quantidade_Avaliações'] ||\n      original['Quantidade Avaliações']\n    );\n\n  const uniqueKey =\n    original.uniqueKey ||\n    original.itemId ||\n    original.idItem ||\n    original.productLink ||\n    original.canonicalProductLink ||\n    original.product_name ||\n    '';\n\n  const productLink =\n    original.detailProductLink ||\n    original.canonicalProductLink ||\n    original.productLink ||\n    original.productUrl ||\n    original.finalUrl ||\n    '';\n\n  const imageOk = validProductImage(imageLink);\n  const priceOk = Boolean(price && price > 0);\n  const titleOk = String(original.product_name || original.ogTitle || original.title || '').trim().length >= 8;\n  const linkOk = /^https?:\\/\\/(?:www\\.mercadolivre\\.com\\.br|produto\\.mercadolivre\\.com\\.br)\\//i.test(String(productLink || ''));\n\n  const saveToSheet = priceOk && imageOk && titleOk && linkOk;\n\n  return {\n    json: {\n      ...original,\n\n      Preco: price,\n      price,\n      price_original: oldPrice,\n      Desconto: oldPrice,\n\n      Porcentagem_Desconto: discount,\n\n      Avaliação: rating || '',\n      Avaliacao: rating || '',\n      rating: rating || '',\n      reviews_count: reviewsCount || '',\n      rating_source: ratingFromHtml.source,\n      rating_evidence: ratingFromHtml.evidence,\n      rating_sheet: rating ? String(rating).replace('.', ',') : '',\n\n      imageLink,\n      uniqueKey,\n\n      canonicalProductLink: original.canonicalProductLink || productLink,\n      productLink: original.productLink || productLink,\n\n      extraction_status: saveToSheet\n        ? 'ok'\n        : priceOk\n          ? 'image_or_link_not_valid'\n          : 'price_not_found',\n\n      price_source: primary.source,\n      price_original_source: oldPrice\n        ? originalFromHtml.source\n        : 'original_price_not_used',\n\n      discount_source: discountFromHtml.source,\n      discount_evidence: discountFromHtml.evidence,\n\n      price_evidence: primary.evidence,\n      price_original_evidence: originalFromHtml.evidence || '',\n\n      price_sheet: formatNumberForSheet(price),\n      price_original_sheet: formatNumberForSheet(oldPrice),\n      discount_sheet: String(discount || '0').replace('.', ','),\n\n      save_to_sheet: saveToSheet,\n\n      validation_price_ok: priceOk,\n      validation_image_ok: imageOk,\n      validation_title_ok: titleOk,\n      validation_link_ok: linkOk,\n\n      html_length: html.length\n    }\n  };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        96
+      ],
+      "id": "24b358be-913a-42f4-88e1-84c3a0a053d8",
+      "name": "Extrair preco e imagem do HTML"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "product_name": "={{ $json.product_name }}",
+            "price": "={{ $json.price }}",
+            "Porcentagem_Desconto": "={{ $json.Porcentagem_Desconto }}",
+            "Cupom": "={{ $json.Cupom }}",
+            "Fretegratis": "={{ $json.Fretegratis }}",
+            "imageLink": "={{ $json.imageLink }}",
+            "categoryName": "={{ $json.categoryName }}",
+            "idItem": "={{ $json.itemId }}",
+            "price_original": "={{ $json.price_original }}",
+            "canonicalProductLink": "={{ $json.canonicalProductLink }}",
+            "Avaliação": "={{ $json['Avaliação'] }}"
+          },
+          "matchingColumns": [
+            "idItem"
+          ],
+          "schema": [
+            {
+              "id": "idItem",
+              "displayName": "idItem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "categoryName",
+              "displayName": "categoryName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "price_original",
+              "displayName": "price_original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Porcentagem_Desconto",
+              "displayName": "Porcentagem_Desconto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Cupom",
+              "displayName": "Cupom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Fretegratis",
+              "displayName": "Fretegratis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Avaliação",
+              "displayName": "Avaliação",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "imageLink",
+              "displayName": "imageLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "canonicalProductLink",
+              "displayName": "canonicalProductLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Link_Afiliado",
+              "displayName": "Link_Afiliado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Ja Foi Enviado",
+              "displayName": "Ja Foi Enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Data Envio",
+              "displayName": "Data Envio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "lastSeenAt",
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4544,
+        96
+      ],
+      "id": "513175c8-cb7a-4d3c-8b12-4d4b0570d17f",
+      "name": "Append or update row in sheet",
+      "retryOnFail": true,
+      "waitBetweenTries": 3000,
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": "={{ Math.floor(Math.random() * 10) + 5 }}"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        4768,
+        96
+      ],
+      "id": "c2a17d13-0485-4e70-852d-651d279af65b",
+      "name": "Wait",
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "b017c47a-7eb3-4b0b-ba79-a2a6278b7b67",
+              "leftValue": "={{ $json.success === true && String($json.cookies || $json[\"cookie-mercadolivre\"] || \"\").length > 50 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        960,
+        240
+      ],
+      "id": "a64ab95f-8975-4412-8062-0e1aafa11c8c",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "operation": "set",
+        "key": "cookie-mercadolivre",
+        "value": "c_wP4d7=1; inferredZipcode=true; _gcl_au=1.1.1559362384.1777653030; _d2id=96092a5e-301d-4c7a-9a72-f89f3185f752; g_state={\"i_l\":0,\"i_ll\":1777653031962,\"i_b\":\"oxlBkp87mKCtKVZxLuml2kDG3nnKR20Kbpp7Sp2JemU\",\"i_e\":{\"enable_itp_optimization\":20},\"i_et\":1777653031959}; _fbp=fb.2.1777653032383.420109662443730945; _tt_enable_cookie=1; _ttp=01KQJ619FJ18FCQF1SJ10F2974_.tt.2; _pin_unauth=dWlkPU16Wm1aamswWTJJdFl6RTFOQzAwTURFMkxXRXlOell0TkRNelpUUmxNVGMxTURrdw; _cq_duid=1.1777653035.d6EsNA9hWMF2Xq5N; orguseridp=238007538; orgnickp=VICTOR_LIMA753; ftid=2vL14Jha9aqdbULhrNtLOEkn2w4aQVFq-1778070272177; ssid=ghy-050608-S7JPxXZs8AE1k3INAFGcWXDnmsBF72-__-238007538-__-1872764747265--RRR_0-RRR_0; orguserid=hZHT7hddh9H7; cookiesPreferencesNotLogged=%7B%22categories%22%3A%7B%22advertising%22%3Atrue%2C%22functionality%22%3Anull%2C%22performance%22%3Anull%2C%22traceability%22%3Anull%7D%7D; cp=04474160; c_ZxMWlg=1; _twpid=tw.1778166736425.829111351922635198; QSI_SI_d4ikElJeWDP7fzo_intercept=true; _cq_session=3.1778166742458.CGha9Yn6RVarSb5C.1778169147325; _csrf=xbBLL-iYH0rftZRsEX-RgGyl; _mldataSessionId=532e048f-e2ec-4f21-9209-6b544b9613fd; cookiesPreferencesLogged=%7B%22userId%22%3A238007538%2C%22categories%22%3A%7B%22advertising%22%3Atrue%2C%22functionality%22%3Anull%2C%22performance%22%3Anull%2C%22traceability%22%3Anull%7D%7D; cookiesPreferencesLoggedFallback=%7B%22userId%22%3A238007538%2C%22categories%22%3A%7B%22advertising%22%3Atrue%2C%22functionality%22%3Anull%2C%22performance%22%3Anull%2C%22traceability%22%3Anull%7D%7D; c_Z1DqXTD=1; NSESSIONID_pampa_session=s%3A8xo2zWTDwBpZwGx942c21wElo1lpgtO1.EpuRrYFQKMMdAwC7fiRI%2BlUXOjPmw02ukugDHcJ6Mw0; nsa_rotok=eyJhbGciOiJSUzI1NiIsImtpZCI6IjMiLCJ0eXAiOiJKV1QifQ.eyJpZGVudGlmaWVyIjoiNDY3ZmYxMDktZjlkMS00MDdiLTljOTUtOTdhYmRlZTVjMGI0Iiwicm90YXRpb25faWQiOiIzNjc4NGM5Yi01NmE3LTRjMjYtODU5ZC05NzliMjY1Mjc2YzUiLCJwbGF0Zm9ybSI6Ik1MIiwicm90YXRpb25fZGF0ZSI6MTc3ODc5MjE2MCwiZXhwIjoxNzgxMzgzNTYwLCJqdGkiOiIxOTExNmFjNy1kMDljLTRkNWYtYWY4ZC1kMTc1Y2Q3NDMxM2UiLCJpYXQiOjE3Nzg3OTE1NjAsInN1YiI6IjQ2N2ZmMTA5LWY5ZDEtNDA3Yi05Yzk1LTk3YWJkZWU1YzBiNCJ9.K9O7kdPbsrn14q4TEvcv0e_ME92ylMGKCbDn4kSXTuZARpKJyHsuB-ZZuyylRx9LGrvvg7IYONzAKyGiLoKc2gEFmfIsIoZ8pWdTjyaXhRvy0TF2CfA3PKS9c2sSFHzqr9guv4sqLG9q6-IXq1lOXd4REWoyhIsay-8-JObJl3X8qgS6kyo8W0GEFFCTogJ7guULW-0aq3Ga3YESivfCXi6d4T2xpbu3pGNbA8J74t0FVUDFj0Ek_RLlxqd5-hwzpNk8cTjO7BjSI2QGDxT8JIl2Ora0PCxAT-s6msdQ5xiBiwgc-0aU3w3Fz18ZfxjCiYcEamXJ7VxNZqd2LqXTVA; ml_cart-quantity=2; _hjSessionUser_720738=eyJpZCI6ImE5MWE0MWEwLWEwZmEtNWNiZS1iZGQ2LWY4ODY0NGM3NDE4NyIsImNyZWF0ZWQiOjE3NzgxNjkwNjE2NTcsImV4aXN0aW5nIjp0cnVlfQ==; _hjSession_720738=eyJpZCI6ImQ4YTdkMGMxLTNjNDQtNGMzNi1hYzdlLWY2NDExNmFiOWJhMiIsImMiOjE3Nzg3OTE1NzA1NjYsInMiOjAsInIiOjAsInNiIjowLCJzciI6MCwic2UiOjAsImZzIjowLCJzcCI6MX0=; ttcsid_C9SJ5SBC77UADFMAH8T0=1778791577353::o_O0urZ90ZDfLZ5VqPlx.5.1778791577403.1; __rtbh.uid=%7B%22eventType%22%3A%22uid%22%2C%22id%22%3A%22238007538%22%2C%22expiryDate%22%3A%222027-05-14T20%3A46%3A17.479Z%22%7D; __rtbh.lid=%7B%22eventType%22%3A%22lid%22%2C%22id%22%3A%222nxRU46k8YTLBBUUMq87%22%2C%22expiryDate%22%3A%222027-05-14T20%3A46%3A17.480Z%22%7D; _uetsid=f4ab96a04fd511f1972fed2b85a81081; _uetvid=12885420457b11f1bf942fc00687de13; _derived_epik=dj0yJnU9c0FwYTBlSzdnbVY4dkdPRzNOYjE0SnhlV1VPLWd3bXAmbj04RER1VUNWTEtsSnIyUE5RM0NPbDh3Jm09NCZ0PUFBQUFBR29HTkpvJnJtPTQmcnQ9QUFBQUFHb0dOSm8mc3A9Mg; _snoopy=eyJmaW5nZXJwcmludCI6IitnWVlwdEExZU1kbGU1YkppWXBocXZjMU1mZVV6R29YMWZUZ3ZPYTVBSGJYd3FDTlR5dTJZdGhIcVJycTZiMDdrQWY5ZEx2Mnpya1VZWWt4YTl3L1MycU1PUXZ5c01wTG4vUDQwVURrSVk0c3hhMktrL0pYZmVUMmFPNDFFN2xlMG1oeDVYS0RjZmx4MDJ2UGloWS9GU3dMaW9waTlMd0ZrWE82VnhmMUNvYTc4ZWlIYUpJPSIsImtleSI6IlN1dzI0b1FqYWd5c2pqWFc1Q2crS0RlRHp3by9RaWZlMllMTHpVUEZLckJ3SmlTUWhCdUd6UTZuem9xZ0FGQnhYaEJQY0ZZUVVwZ0NvaWdYM2RhY091c2FNTXZkUDN1RiJ9; cto_bundle=2Y_jJF8wM3hUbkdvMUh4cUxtbWtLT3pMODF0JTJGN0t6bnpjOHYlMkJNa0Uwb1E4M1NRRmY3amFIUFNZRXM5bFVqdXdtcXVraUxuemNlUlBDN2VBSmZzd0ViVmk3U2psYWJ0R0lTMmxsSFhmc1lxOExCMlFXSDZ3Z0laMDU1Z21zRVppdDJVNDRmYjJ3UVl3bk8zemR1Y3kxcFRRcHJjZzJySFRYNW1haDNZTlZVTEd6ZE9vJTNE; ttcsid=1778791577355::tY5EbmeKSlRcCSkvNVXr.5.1778791586395.0::1.-5842.68::9036.3.903.974::6709.3.500; ttcsid_CFVSC2JC77U0ARCJTCJ0=1778791577368::LoymnlvbdRhM5rmeh-WH.5.1778791586396.0; hide-cookie-banner=238007538-COOKIE_PREFERENCES_ALREADY_SET"
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        64,
+        240
+      ],
+      "id": "6b961818-c9c2-4c3e-9531-172a7f0d3a7e",
+      "name": "Adicionar cookie manualmente",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "propertyName": "cookie-mercadolivre",
+        "key": "cookie-mercadolivre",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        288,
+        240
+      ],
+      "id": "dd9e31a3-67dc-4797-a481-de8b96d05049",
+      "name": "Buscar cookie manualmente",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 6
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -160,
+        240
+      ],
+      "id": "22b193bb-08d7-45f9-a60c-61fd846adec7",
+      "name": "Schedule Trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => ({\n  json: {\n    ...item.json,\n    _resetProductLoop: true\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3232,
+        128
+      ],
+      "id": "9067dc44-2560-43ed-ad85-bb09a5ca1e69",
+      "name": "Code in JavaScript"
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.map(item => ({\n  json: {\n    ...item.json,\n    _resetProductLoop: false\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4992,
+        176
+      ],
+      "id": "03892251-7330-4f29-bebb-3f768a2c2708",
+      "name": "Code in JavaScript1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual - Workflow Completo ML": {
+      "main": [
+        [
+          {
+            "node": "Preparar headers Página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Credenciais": {
+      "main": [
+        [
+          {
+            "node": "Puppeteer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Puppeteer": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "💾 Salvar Cookies no Redis": {
+      "main": [
+        [
+          {
+            "node": "🧪 Testar Cookies (GET /ofertas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🧪 Testar Cookies (GET /ofertas)": {
+      "main": [
+        [
+          {
+            "node": "✅ Validar Cookies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ Validar Cookies": {
+      "main": [
+        [
+          {
+            "node": "IF - Cookies válidos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF - Cookies válidos?": {
+      "main": [
+        [
+          {
+            "node": "Gerar paginas e categorias ML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar headers Página": {
+      "main": [
+        [
+          {
+            "node": "Setup headers Página",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gerar paginas e categorias ML": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items1": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Ler fonte via Jina",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler fonte via Jina": {
+      "main": [
+        [
+          {
+            "node": "Extrair produtos do Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair produtos do Markdown": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "get-cookie3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get-cookie3": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields": {
+      "main": [
+        [
+          {
+            "node": "Puppeteer1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Puppeteer1": {
+      "main": [
+        [
+          {
+            "node": "Extrair preco e imagem do HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extrair preco e imagem do HTML": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "💾 Salvar Cookies no Redis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Adicionar cookie manualmente": {
+      "main": [
+        [
+          {
+            "node": "Buscar cookie manualmente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar cookie manualmente": {
+      "main": [
+        [
+          {
+            "node": "Set Credenciais",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Adicionar cookie manualmente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "f5aa0797-4655-4ad5-8666-0fa8fac455dc",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

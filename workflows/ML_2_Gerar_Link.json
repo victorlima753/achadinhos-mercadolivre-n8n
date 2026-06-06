@@ -1,0 +1,580 @@
+{
+  "name": "2 Gerar Link",
+  "nodes": [
+    {
+      "parameters": {
+        "batchSize": "=1",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2688,
+        464
+      ],
+      "id": "30a3213e-5135-49f7-8501-76d6076b4d98",
+      "name": "Loop Over Items2"
+    },
+    {
+      "parameters": {
+        "operation": "get",
+        "propertyName": "cookie-mercadolivre",
+        "key": "cookie-mercadolivre",
+        "options": {
+          "dotNotation": false
+        }
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        2912,
+        384
+      ],
+      "id": "02d7c308-3e14-499d-a37c-37cb16a0afa0",
+      "name": "get-cookie",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "url",
+              "value": "={{ $('Google Sheets Trigger').item.json.canonicalProductLink }}",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "cookies",
+              "value": "={{ $json['cookie-mercadolivre'] }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3136,
+        384
+      ],
+      "id": "5d529f2d-17ed-49de-862e-6ecda6109391",
+      "name": "data"
+    },
+    {
+      "parameters": {
+        "url": "https://www.mercadolivre.com.br/afiliados/linkbuilder",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
+            },
+            {
+              "name": "Accept",
+              "value": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8"
+            },
+            {
+              "name": "Accept-Language",
+              "value": "pt-BR,pt;q=0.9,en-US;q=0.8"
+            },
+            {
+              "name": "Referer",
+              "value": "https://www.mercadolivre.com.br/"
+            },
+            {
+              "name": "cookie",
+              "value": "={{ $json.cookies }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        3360,
+        384
+      ],
+      "id": "5b364464-7195-4aae-aff0-3556f0e2eb95",
+      "name": "get-setcookies"
+    },
+    {
+      "parameters": {
+        "jsCode": "const oldCookieString=$('data').first().json.cookies||\"\";const setCookieArray=$input.first().json.headers['set-cookie'];let cookieMap={};if(oldCookieString){oldCookieString.split(\";\").forEach(c=>{const[key,...val]=c.trim().split(\"=\");if(key)cookieMap[key]=val.join(\"=\");});}const cookies=Array.isArray(setCookieArray)?setCookieArray:[setCookieArray];cookies.forEach(c=>{if(!c)return;const cookiePart=c.split(\";\")[0];const[key,...val]=cookiePart.trim().split(\"=\");if(key)cookieMap[key]=val.join(\"=\");});const newCookieString=Object.keys(cookieMap).map(key=>`${key}=${cookieMap[key]}`).join(\"; \");return[{json:{cookies_atualizados:newCookieString}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3584,
+        384
+      ],
+      "id": "0f4a3543-c3ca-431e-bc10-d9a8bf99db66",
+      "name": "merge-cookies"
+    },
+    {
+      "parameters": {
+        "operation": "set",
+        "key": "cookie-mercadolivre",
+        "value": "={{ $json.cookies_atualizados }}"
+      },
+      "type": "n8n-nodes-base.redis",
+      "typeVersion": 1,
+      "position": [
+        3808,
+        384
+      ],
+      "id": "225c5882-05ce-4de2-8411-4ac5e5bfcb7c",
+      "name": "set-cookie",
+      "credentials": {
+        "redis": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your redis credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "accept",
+              "value": "application/json, text/plain, */*"
+            },
+            {
+              "name": "accept-language",
+              "value": "pt-BR,pt;q=0.9,en-US;q=0.8"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            },
+            {
+              "name": "origin",
+              "value": "https://www.mercadolivre.com.br"
+            },
+            {
+              "name": "referer",
+              "value": "https://www.mercadolivre.com.br/afiliados/linkbuilder"
+            },
+            {
+              "name": "sec-ch-ua",
+              "value": "\"Chromium\";v=\"146\", \"Not-A.Brand\";v=\"24\", \"Opera\";v=\"130\""
+            },
+            {
+              "name": "sec-ch-ua-mobile",
+              "value": "?0"
+            },
+            {
+              "name": "sec-ch-ua-platform",
+              "value": "\"Windows\""
+            },
+            {
+              "name": "sec-fetch-dest",
+              "value": "empty"
+            },
+            {
+              "name": "sec-fetch-mode",
+              "value": "cors"
+            },
+            {
+              "name": "sec-fetch-site",
+              "value": "same-origin"
+            },
+            {
+              "name": "user-agent",
+              "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36 OPR/130.0.0.0"
+            },
+            {
+              "name": "x-csrf-token",
+              "value": "9PLiu8gM-EX2JaqVjaOc60RCadO5APEQXlDs"
+            },
+            {
+              "name": "cookie",
+              "value": "={{ $json.cookies_atualizados }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"urls\": [\n    \"{{ $('data').item.json.url }}\"\n  ],\n  \"tag\": \"victor_lima753\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        4032,
+        384
+      ],
+      "id": "fb0e2bcf-7e73-4d3e-b182-5033aa1be5f1",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Link_Afiliado": "={{ $json.urls[0].short_url }}",
+            "idItem": "={{ $('Google Sheets Trigger').item.json.idItem }}",
+            "price_original": "={{ $('Google Sheets Trigger').item.json.price_original }}",
+            "Avaliação": "={{ $('Google Sheets Trigger').item.json['Avaliação'] }}"
+          },
+          "matchingColumns": [
+            "idItem"
+          ],
+          "schema": [
+            {
+              "id": "idItem",
+              "displayName": "idItem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "categoryName",
+              "displayName": "categoryName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_original",
+              "displayName": "price_original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Porcentagem_Desconto",
+              "displayName": "Porcentagem_Desconto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Cupom",
+              "displayName": "Cupom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Fretegratis",
+              "displayName": "Fretegratis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Avaliação",
+              "displayName": "Avaliação",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "imageLink",
+              "displayName": "imageLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "canonicalProductLink",
+              "displayName": "canonicalProductLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Link_Afiliado",
+              "displayName": "Link_Afiliado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Ja Foi Enviado",
+              "displayName": "Ja Foi Enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Data Envio",
+              "displayName": "Data Envio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "lastSeenAt",
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        4256,
+        464
+      ],
+      "id": "b52bf6a9-5d1d-4bc0-b712-c797b6f52d72",
+      "name": "Append or update row in sheet4",
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1UE9W_DFSVUTTPj17tsIvfz3jwSV9GXk3WgzJUcV3EGw/edit#gid=0"
+        },
+        "event": "rowAdded",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        2464,
+        464
+      ],
+      "id": "e0602d2c-8221-4ff6-8d03-928bfb401afd",
+      "name": "Google Sheets Trigger",
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleSheetsTriggerOAuth2Api credential"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Loop Over Items2": {
+      "main": [
+        [],
+        [
+          {
+            "node": "get-cookie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get-cookie": {
+      "main": [
+        [
+          {
+            "node": "data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "data": {
+      "main": [
+        [
+          {
+            "node": "get-setcookies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get-setcookies": {
+      "main": [
+        [
+          {
+            "node": "merge-cookies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "merge-cookies": {
+      "main": [
+        [
+          {
+            "node": "set-cookie",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "set-cookie": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request1": {
+      "main": [
+        [
+          {
+            "node": "Append or update row in sheet4",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append or update row in sheet4": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "2fb9a394-60f8-4185-ba9a-640c11b4e182",
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}

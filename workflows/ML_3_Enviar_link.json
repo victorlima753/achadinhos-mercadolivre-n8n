@@ -1,0 +1,544 @@
+{
+  "name": "3 Enviar link",
+  "nodes": [
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "evo-base-url",
+              "name": "evolutionBaseUrl",
+              "value": "YOUR_INSTANCE_ID",
+              "type": "string"
+            },
+            {
+              "id": "evo-instance",
+              "name": "evolutionInstance",
+              "value": "TechSouls",
+              "type": "string"
+            },
+            {
+              "id": "evo-api-key",
+              "name": "evolutionApiKey",
+              "value": "E9B2DBEFC531-46AC-9276-4868174040FA",
+              "type": "string"
+            },
+            {
+              "id": "wa-group",
+              "name": "whatsappGroupId",
+              "value": "120363424870802160@g.us",
+              "type": "string"
+            },
+            {
+              "id": "delay-min",
+              "name": "delaySeconds",
+              "value": 20,
+              "type": "number"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -896,
+        240
+      ],
+      "id": "6f68c65d-f164-43ea-bf2b-eee4e1ebc595",
+      "name": "Config1"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -672,
+        240
+      ],
+      "id": "56d09351-8291-4cda-bada-4fe0688cb7ee",
+      "name": "Buscar ofertas na planilha1",
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "function hasValue(v){return v!==null&&v!==undefined&&String(v).trim()!=='';}\nfunction normalizeSent(v){return String(v||'').trim().toLowerCase();}\nfunction toNumber(v){if(v===null||v===undefined||v==='')return null;if(typeof v==='number')return Number.isFinite(v)?v:null;let t=String(v).replace(/\\s/g,'').replace(/R\\$/gi,'').replace(/[^\\d,.-]/g,'');if(!t)return null;if(t.includes(',')&&t.includes('.')){t=t.replace(/\\.(?=\\d{3}(?:\\D|$))/g,'').replace(',','.');}else if(t.includes(',')){ t=t.replace(',','.');}else if(/^\\d{1,3}(\\.\\d{3})+$/.test(t)){t=t.replace(/\\./g,'');}const n=Number(t);return Number.isFinite(n)?Math.round(n*100)/100:null;}\nfunction normalizeImage(u){let v=String(u||'').replace(/&amp;/g,'&').trim();if(v.startsWith('//'))v='https:'+v;if(v.startsWith('http://'))v=v.replace(/^http:/i,'https:');return v;}\nfunction validProductImage(u){const v=normalizeImage(u),l=v.toLowerCase();return /^https?:\\/\\/[^/\\s]*mlstatic\\.com\\//i.test(v)&&/(\\/D_[A-Z0-9_]+|NQ_NP|[-_]MLB\\d+)/i.test(v)&&!/(sprite|transparent|grey-pixel|gateway|banner|hero|logo|events|deals|coupon|promo|billboard|creative|nav-|navbar|header|footer|category|merch|mshop|icon|loading|frontend-assets|avatar|profile)/i.test(l);}\nfunction validAffiliateLink(u){return /^https?:\\/\\/(?:meli\\.la|www\\.mercadolivre\\.com\\.br|mercadolivre\\.com\\.br|produto\\.mercadolivre\\.com\\.br)\\//i.test(String(u||'').trim());}\nfunction priceLooksSafe(p,op){if(!Number.isFinite(p)||p<=0||p>200000)return false;if(Number.isFinite(op)&&op>0){if(op<=p)return true;if(op>100&&p<op*0.15)return false;}return true;}\nfunction shuffle(a){return a.map(v=>({v,s:Math.random()})).sort((a,b)=>a.s-b.s).map(({v})=>v);}\nconst filtered=items.filter(item=>{const row=item.json||{},sent=normalizeSent(row['Ja Foi Enviado']),price=toNumber(row.price),oldPrice=toNumber(row.price_original||row.Desconto);return hasValue(row.product_name)&&String(row.product_name).trim().length>=8&&hasValue(row.Link_Afiliado)&&validAffiliateLink(row.Link_Afiliado)&&hasValue(row.imageLink)&&validProductImage(row.imageLink)&&priceLooksSafe(price,oldPrice)&&sent!=='sim'&&sent!=='enviado'&&sent!=='true';});\nreturn shuffle(filtered).map(item=>({json:{...item.json,price:toNumber(item.json.price),price_original:toNumber(item.json.price_original||item.json.Desconto),imageLink:normalizeImage(item.json.imageLink)}}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -448,
+        240
+      ],
+      "id": "21121382-2638-49b2-b964-a50170211b09",
+      "name": "Filtrar ofertas não enviadas"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -224,
+        240
+      ],
+      "id": "8d25e1c5-4555-45ee-9224-6c1c2f9e6205",
+      "name": "Loop Promoções"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Você é um copywriter especialista em ofertas para grupos de WhatsApp no Brasil.\n\nSua tarefa é criar SOMENTE um hook curto para a primeira linha da promoção.\n\nProduto: {{ $json.product_name }}\nCategoria: {{ $json.categoryName }}\nPreço atual: R$ {{ $json.price }}\nPreço de/antes: R$ {{ $json.price_original || '' }}\nDesconto percentual: {{ $json.Porcentagem_Desconto || '' }}%\nCupom: {{ $json.Cupom || '' }}\n\nRetorne somente JSON válido neste formato:\n{\"hook\":\"TEXTO DO HOOK\"}\n\nREGRAS:\n- Retorne apenas JSON válido.\n- Hook em CAIXA ALTA, máximo 60 caracteres, 1 emoji.\n- Linguagem natural, divertida, estilo grupo de ofertas WhatsApp.\n\nSE NÃO CONSEGUIR GERAR ALGO BOM:\n{\"hook\":\"ACHADO TECH NO ML 🚀\"}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "f0d8abaf-12da-4da9-8d88-ea96150f13b8",
+      "name": "AI Agent - Gerar legenda1"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        80,
+        240
+      ],
+      "id": "f0ed1231-bd74-47f3-b85c-f194ad66bcb7",
+      "name": "Google Gemini Chat Model2",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googlePalmApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const original=$('Loop Promoções').item.json||{};const rawAiOutput=items[0]?.json?.output??items[0]?.json?.text??items[0]?.json?.response??'';function toNumber(v){if(v===null||v===undefined||v==='')return null;if(typeof v==='number')return Number.isFinite(v)?v:null;let t=String(v).replace(/[^\\d,.-]/g,'').trim();if(!t)return null;const hC=t.includes(','),hD=t.includes('.');if(hC&&hD){t=t.lastIndexOf(',')>t.lastIndexOf('.')?t.replace(/\\./g,'').replace(',','.'):t.replace(/,/g,'');}else if(hC){t=t.replace(/\\./g,'').replace(',','.');}else if(/^\\d{1,3}(\\.\\d{3})+$/.test(t)){t=t.replace(/\\./g,'');}const n=Number(t);return Number.isFinite(n)?n:null;}\nfunction money(v){const n=toNumber(v);if(n===null)return '';return n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}\nfunction normalizeSearch(v){return String(v||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');}\nfunction limitChars(v,max){return Array.from(String(v||'')).slice(0,max).join('');}\nfunction fallbackHook(p,c){const l=normalizeSearch(p),cat=normalizeSearch(c);if(l.includes('iphone'))return 'IPHONE EM OFERTA \\uD83D\\uDCF1';if(l.includes('galaxy')||l.includes('samsung'))return 'SAMSUNG NO PRECINHO \\uD83D\\uDCF1';if(l.includes('motorola')||/\\bmoto\\b/.test(l))return 'MOTOROLA NO PRECINHO \\uD83D\\uDCF1';if(l.includes('notebook')||l.includes('laptop'))return 'NOTEBOOK EM OFERTA \\uD83D\\uDCBB';if(l.includes('ssd')||l.includes('nvme'))return 'SSD COM DESCONTO \\uD83D\\uDCBE';if(l.includes('fone')||l.includes('headset')||cat.includes('fones'))return 'AUDIO EM OFERTA \\uD83C\\uDFA7';if(l.includes('smartwatch'))return 'SMARTWATCH NO PRECINHO \\u231A';if(l.includes('smart tv')||/\\btv\\b/.test(l))return 'SMART TV NO PRECINHO \\uD83D\\uDCFA';return 'ACHADO TECH NO ML \\uD83D\\uDE80';}\nfunction cleanHookLine(line){let h=String(line||'').replace(/\\s+/g,' ').trim();if(!h||/https?:\\/\\//i.test(h)||/R\\$/i.test(h)||h.includes('{')||h.includes('}')||h.includes('*'))return '';h=h.replace(/^[\"']|[\"']$/g,'').trim().toUpperCase();return limitChars(h,60);}\nfunction extractHook(v,p,c){if(v&&typeof v==='object'){const oh=cleanHookLine(v.hook||'');if(oh)return oh;}const text=String(v||'').replace(/```(?:json)?|```/gi,'').trim();try{const fb=text.indexOf('{'),lb=text.lastIndexOf('}');if(fb>=0&&lb>fb){const parsed=JSON.parse(text.slice(fb,lb+1));const ph=cleanHookLine(parsed.hook||'');if(ph)return ph;}}catch(e){}const fl=text.split(/\\r?\\n/).map(l=>l.trim()).find(Boolean)||'';return cleanHookLine(fl)||fallbackHook(p,c);}\nfunction getLink(row){return String(row.Link_Afiliado||row.canonicalProductLink||row.productLink||'').trim();}\nfunction isTrue(v){if(v===true)return true;return /^(true|sim|s|1)$/i.test(String(v||'').trim());}\nfunction buildCaption(row,hook){const prod=String(row.product_name||'').trim(),cn=toNumber(row.price),on=toNumber(row.price_original||row.Desconto),pr=money(cn),op=money(on),coupon=String(row.Cupom||'').trim(),link=getLink(row);const lines=[hook,'',`*${prod}*`,''];if(on&&cn&&on>cn){lines.push(`De ${op} por *${pr}*`);}else if(pr){lines.push(`Por *${pr}*`);}if(coupon)lines.push(`Cupom: *${coupon}*`);if(isTrue(row.Fretegratis))lines.push('Frete gratis');if(link)lines.push('',link);return lines.filter((l,i,a)=>l!==''||a[i-1]!=='').join('\\n').trim();}\nfunction normalizeUrl(u){let v=String(u||'').replace(/&amp;/g,'&').trim();if(v.startsWith('//'))v=`https:${v}`;if(v.startsWith('http://http2.mlstatic.com'))v=v.replace(/^http:/i,'https:');return v;}\nfunction validProductImage(u){const v=normalizeUrl(u),l=v.toLowerCase();return /^https?:\\/\\/[^/\\s]*mlstatic\\.com\\//i.test(v)&&(/\\/D_[A-Z0-9_]+/i.test(v)||/-MLB\\d+/i.test(v))&&!/(sprite|transparent-pixel|grey-pixel|gateway|banner|hero|logo|events|deals|coupon|promo|billboard|creative|nav-|navbar|header|footer|category|merch|mshop|icon|loading|frontend-assets)/i.test(l);}\nconst hook=extractHook(rawAiOutput,original.product_name,original.categoryName),caption=buildCaption(original,hook),image=normalizeUrl(original.imageLink),link=getLink(original),imageOk=validProductImage(image),priceOk=toNumber(original.price)>0,linkOk=/^https?:\\/\\/\\S+/i.test(link),productOk=String(original.product_name||'').trim().length>=8,captionOk=Boolean(link&&caption.includes(link)),readyToSend=imageOk&&priceOk&&linkOk&&productOk&&captionOk;\nreturn [{json:{...original,imageLink:image,whatsapp_caption:caption,whatsapp_image:image,whatsapp_link:link,ready_to_send:readyToSend,validation_image_ok:imageOk,validation_price_ok:priceOk,validation_link_ok:linkOk,validation_caption_ok:captionOk,validation_product_ok:productOk}}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        352,
+        112
+      ],
+      "id": "25674f74-9c7a-41f6-a8df-645a2275a570",
+      "name": "Preparar envio WhatsApp1"
+    },
+    {
+      "parameters": {
+        "resource": "messages-api",
+        "operation": "send-image",
+        "instanceName": "=TechSouls",
+        "remoteJid": "=120363424870802160@g.us",
+        "media": "={{ $json.imageLink }}",
+        "caption": "={{ $json.whatsapp_caption }}",
+        "options_message": {}
+      },
+      "type": "n8n-nodes-evolution-api.evolutionApi",
+      "typeVersion": 1,
+      "position": [
+        576,
+        112
+      ],
+      "id": "938b7c1a-76cb-4a78-9d59-d7bef6b71466",
+      "name": "Enviar imagem1",
+      "credentials": {
+        "evolutionApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your evolutionApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "amount": "={{ $('Config1').first().json.delaySeconds }}"
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        256
+      ],
+      "id": "645c20de-091a-4faf-ad47-df80373910ed",
+      "name": "Aguardar intervalo1",
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "url"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Página1"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "product_name": "={{ $('Preparar envio WhatsApp1').item.json.product_name }}",
+            "Ja Foi Enviado": "Sim",
+            "Data Envio": "={{ $now }}",
+            "lastSeenAt": "={{ $now }}",
+            "idItem": "={{ $('Preparar envio WhatsApp1').item.json.idItem }}"
+          },
+          "matchingColumns": [
+            "idItem"
+          ],
+          "schema": [
+            {
+              "id": "idItem",
+              "displayName": "idItem",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "product_name",
+              "displayName": "product_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "categoryName",
+              "displayName": "categoryName",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price",
+              "displayName": "price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "price_original",
+              "displayName": "price_original",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Porcentagem_Desconto",
+              "displayName": "Porcentagem_Desconto",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Cupom",
+              "displayName": "Cupom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Fretegratis",
+              "displayName": "Fretegratis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Avaliação",
+              "displayName": "Avaliação",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "imageLink",
+              "displayName": "imageLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "canonicalProductLink",
+              "displayName": "canonicalProductLink",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Link_Afiliado",
+              "displayName": "Link_Afiliado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "Ja Foi Enviado",
+              "displayName": "Ja Foi Enviado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Data Envio",
+              "displayName": "Data Envio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "lastSeenAt",
+              "displayName": "lastSeenAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        832,
+        112
+      ],
+      "id": "cde5f61f-5afb-4153-8e17-30e60233fd76",
+      "name": "Marcar como enviado1",
+      "credentials": {
+        "googleApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Configure your googleApi credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {}
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -1104,
+        240
+      ],
+      "id": "60f318b9-c1f2-4fce-8b3a-16c768a5f6b0",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Config1": {
+      "main": [
+        [
+          {
+            "node": "Buscar ofertas na planilha1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar ofertas na planilha1": {
+      "main": [
+        [
+          {
+            "node": "Filtrar ofertas não enviadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar ofertas não enviadas": {
+      "main": [
+        [
+          {
+            "node": "Loop Promoções",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Promoções": {
+      "main": [
+        [],
+        [
+          {
+            "node": "AI Agent - Gerar legenda1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent - Gerar legenda1": {
+      "main": [
+        [
+          {
+            "node": "Preparar envio WhatsApp1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Chat Model2": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent - Gerar legenda1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar envio WhatsApp1": {
+      "main": [
+        [
+          {
+            "node": "Enviar imagem1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar imagem1": {
+      "main": [
+        [
+          {
+            "node": "Marcar como enviado1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar intervalo1": {
+      "main": [
+        [
+          {
+            "node": "Loop Promoções",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar como enviado1": {
+      "main": [
+        [
+          {
+            "node": "Aguardar intervalo1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "8d2453c5-3a90-4a15-9f34-a25f797b773f",
+  "meta": {},
+  "tags": []
+}
